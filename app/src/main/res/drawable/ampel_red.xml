@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp" android:height="100dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Lampengehäuse -->
+    <path android:fillColor="#0A0A0A" android:strokeColor="#2A2A2A" android:strokeWidth="2"
+        android:pathData="M2,50 a48,48 0 1,0 96,0 a48,48 0 1,0 -96,0 Z" />
+    <path android:fillColor="#1AFF453A"
+        android:pathData="M8,50 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0 Z" />
+    <!-- Figur stehend -->
+    <path android:fillColor="#FF453A"
+        android:pathData="M42,19 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z
+            M40,31 L60,31 Q62,31 62,33 L62,60 L38,60 L38,33 Q38,31 40,31 Z
+            M31,33 L37,33 L37,59 Q34,61 31,59 Z
+            M63,33 L69,33 L69,59 Q66,61 63,59 Z
+            M39,59 L49,59 L49,86 Q44,89 39,86 Z
+            M51,59 L61,59 L61,86 Q56,89 51,86 Z" />
+</vector>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zeiterfassung</string>
+    <string name="widget_name">Stempeluhr</string>
+    <string name="widget_desc">Ein- und Ausstempeln per Knopfdruck</string>
+    <string name="stamp_in">Einstempeln</string>
+    <string name="stamp_out">Ausstempeln</string>
+</resources>
