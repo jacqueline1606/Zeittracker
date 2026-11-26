@@ -21,8 +21,17 @@ object Prefs {
         return if (wd > 0) weeklyMin(ctx) / wd else 0L
     }
 
-    fun save(ctx: Context, weeklyMin: Long, workdays: Int) {
-        sp(ctx).edit().putLong("weekly_min", weeklyMin).putInt("workdays", workdays).apply()
+    /** Auto-Pause in Minuten bei mehr als 6 h bzw. mehr als 9 h. */
+    fun pause6(ctx: Context): Long = sp(ctx).getLong("pause6", 30L)
+    fun pause9(ctx: Context): Long = sp(ctx).getLong("pause9", 45L)
+
+    fun save(ctx: Context, weeklyMin: Long, workdays: Int, pause6: Long, pause9: Long) {
+        sp(ctx).edit()
+            .putLong("weekly_min", weeklyMin)
+            .putInt("workdays", workdays)
+            .putLong("pause6", pause6)
+            .putLong("pause9", pause9)
+            .apply()
     }
 
     /** "40", "38,5", "38.5" oder "38:30" → Minuten. */

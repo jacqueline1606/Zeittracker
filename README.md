@@ -18,9 +18,9 @@ Voraussetzung: Android 8.0 oder neuer.
 - **Widget** „Stempeluhr“: lange auf den Homescreen drücken → Widgets → Zeiterfassung. Zeigt den letzten Stempel; Tipp auf den Text öffnet die App.
 - **Manuell eintragen**: ganze Arbeitszeit (Beginn + Ende) oder einzelne Ein-/Aus-Stempel, beliebiges Datum.
 - **Bearbeiten**: Tag im Verlauf antippen → Stempel antippen → Uhrzeit/Datum ändern, Ein↔Aus tauschen, löschen.
-- **Automatische Pause**: mehr als 6 h → 30 min, mehr als 9 h → 45 min.
+- **Automatische Pause**: mehr als 6 h → 30 min, mehr als 9 h → 45 min (Längen in den Einstellungen änderbar).
   Selbst gestempelte Pausen (Aus … Ein) werden angerechnet, es wird also nicht doppelt abgezogen.
-- **Pause abschalten**: Knopf „Auto-Pause heute“ auf dem Startbildschirm, für andere Tage der Schalter im Tagesdetail.
+- **Pause abschalten**: Schieberegler „Auto-Pause heute“ auf dem Startbildschirm, für andere Tage der Schalter im Tagesdetail.
 - **Statistik**: diese Woche (Ist/Soll, noch offen), aktueller Monat und letzte 6 Monate
   (Summe, Ø pro Tag, Ø pro Woche – jeweils mit Plus/Minus zum Soll). Abschnitte ohne Daten werden ausgeblendet.
 - **Einstellungen (⚙)**: Wochenarbeitszeit (z. B. 40 oder 38,5) und Arbeitstage pro Woche → Tages-Soll.

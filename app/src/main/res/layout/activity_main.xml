@@ -126,12 +126,17 @@
                 android:textColor="@color/text"
                 android:textSize="15sp" />
 
-            <Button
-                android:id="@+id/btnPauseToday"
-                style="@style/DarkButton"
+            <Switch
+                android:id="@+id/pauseSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp" />
+                android:layout_marginTop="12dp"
+                android:minHeight="48dp"
+                android:text="Auto-Pause heute"
+                android:textColor="@color/text"
+                android:textSize="15sp"
+                android:thumbTint="@color/switch_thumb"
+                android:trackTint="@color/switch_track" />
         </LinearLayout>
 
         <LinearLayout

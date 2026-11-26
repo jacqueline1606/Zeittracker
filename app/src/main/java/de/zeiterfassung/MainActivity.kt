@@ -26,7 +26,7 @@ class MainActivity : Activity() {
     private lateinit var db: Db
     private lateinit var status: TextView
     private lateinit var todayText: TextView
-    private lateinit var btnPauseToday: Button
+    private lateinit var pauseSwitch: Switch
     private lateinit var dayList: LinearLayout
     private lateinit var statsText: TextView
     private var pendingCsv: String? = null
@@ -38,7 +38,7 @@ class MainActivity : Activity() {
 
         status = findViewById(R.id.status)
         todayText = findViewById(R.id.todayText)
-        btnPauseToday = findViewById(R.id.btnPauseToday)
+        pauseSwitch = findViewById(R.id.pauseSwitch)
         dayList = findViewById(R.id.dayList)
         statsText = findViewById(R.id.statsText)
 
@@ -49,11 +49,6 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.btnOut).setOnClickListener { stampNow(Stamp.OUT) }
         findViewById<View>(R.id.btnManual).setOnClickListener { manualEntry(null) }
         findViewById<View>(R.id.btnExport).setOnClickListener { exportCsv() }
-        btnPauseToday.setOnClickListener {
-            val today = LocalDate.now()
-            db.setPauseDisabled(today, !db.isPauseDisabled(today))
-            changed()
-        }
     }
 
     override fun onResume() {
@@ -75,7 +70,8 @@ class MainActivity : Activity() {
         StampWidget.refreshAll(this)
     }
 
-    private fun loadDays(): List<Day> = Calc.days(db.all(), db.pauseDisabledDays())
+    private fun loadDays(): List<Day> =
+        Calc.days(db.all(), db.pauseDisabledDays(), Prefs.pause6(this), Prefs.pause9(this))
 
     private fun refresh() {
         val days = loadDays()
@@ -91,9 +87,14 @@ class MainActivity : Activity() {
         val daily = Prefs.dailyMin(this)
         todayText.text = d?.let { Fmt.summary(it) + sollLine(it, daily) } ?: "Heute noch nichts erfasst."
         statsText.text = Stats.text(days, Prefs.weeklyMin(this), Prefs.workdays(this), today)
-        btnPauseToday.text =
-            if (db.isPauseDisabled(today)) "Auto-Pause heute: AUS  ·  antippen zum Einschalten"
-            else "Auto-Pause heute: AN  ·  antippen zum Ausschalten"
+        // Schieberegler setzen, ohne den Listener auszulösen
+        pauseSwitch.setOnCheckedChangeListener(null)
+        pauseSwitch.isChecked = !db.isPauseDisabled(today)
+        pauseSwitch.text = if (pauseSwitch.isChecked) "Auto-Pause heute" else "Auto-Pause heute (aus)"
+        pauseSwitch.setOnCheckedChangeListener { _, checked ->
+            db.setPauseDisabled(LocalDate.now(), !checked)
+            changed()
+        }
 
         dayList.removeAllViews()
         if (days.isEmpty()) {
@@ -352,19 +353,38 @@ class MainActivity : Activity() {
             setTextColor(TEXT)
         }
         box.addView(days)
+        box.addView(text("Auto-Pause ab mehr als 6 h (Minuten)", 13f, DIM).apply { setPadding(0, dp(12), 0, 0) })
+        val p6 = EditText(this).apply {
+            setText(Prefs.pause6(this@MainActivity).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(TEXT)
+        }
+        box.addView(p6)
+        box.addView(text("Auto-Pause ab mehr als 9 h (Minuten)", 13f, DIM).apply { setPadding(0, dp(12), 0, 0) })
+        val p9 = EditText(this).apply {
+            setText(Prefs.pause9(this@MainActivity).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(TEXT)
+        }
+        box.addView(p9)
         box.addView(text("Daraus ergibt sich das Tages-Soll für das Plus/Minus.\n0 Stunden = kein Soll.", 12f, DIM)
             .apply { setPadding(0, dp(8), 0, 0) })
 
         AlertDialog.Builder(this)
             .setTitle("Einstellungen")
-            .setView(box)
+            .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Speichern") { _, _ ->
                 val w = Prefs.parseHours(weekly.text.toString())
                 val wd = days.text.toString().trim().toIntOrNull()
+                val m6 = p6.text.toString().trim().toLongOrNull()
+                val m9 = p9.text.toString().trim().toLongOrNull()
                 if (w == null || wd == null || wd !in 1..7) {
                     toast("Ungültige Eingabe – Stunden z. B. 40 oder 38,5; Tage 1–7")
+                } else if (m6 == null || m9 == null || m6 !in 0..180 || m9 !in 0..180) {
+                    toast("Pausenlänge bitte in Minuten (0–180)")
                 } else {
-                    Prefs.save(this, w, wd)
+                    Prefs.save(this, w, wd, m6, m9)
+                    StampWidget.refreshAll(this)
                     refresh()
                     toast("Gespeichert: ${Fmt.dur(w)} h / Woche")
                 }

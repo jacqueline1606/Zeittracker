@@ -33,7 +33,10 @@ object Calc {
      * Ein Aus-Stempel gehört immer zum Tag des zugehörigen Ein-Stempels
      * (Schicht über Mitternacht bleibt ein Tag).
      */
-    fun days(all: List<Stamp>, noPause: Set<LocalDate>): List<Day> {
+    fun days(
+        all: List<Stamp>, noPause: Set<LocalDate>,
+        pause6: Long = 30L, pause9: Long = 45L
+    ): List<Day> {
         val stampsByDay = LinkedHashMap<LocalDate, MutableList<Stamp>>()
         val intervals = HashMap<LocalDate, MutableList<LongArray>>()
         var openIn: Stamp? = null
@@ -52,13 +55,14 @@ object Calc {
 
         val openDay = openIn?.let { Fmt.localDate(it.ts) }
         return stampsByDay.map { (date, list) ->
-            build(date, list, intervals[date].orEmpty(), date in noPause, date == openDay)
+            build(date, list, intervals[date].orEmpty(), date in noPause, date == openDay, pause6, pause9)
         }.sortedByDescending { it.date }
     }
 
     private fun build(
         date: LocalDate, list: List<Stamp>, iv: List<LongArray>,
-        disabled: Boolean, open: Boolean
+        disabled: Boolean, open: Boolean,
+        pause6: Long, pause9: Long
     ): Day {
         val grossMs = iv.sumOf { it[1] - it[0] }
         var breakMs = 0L
@@ -67,12 +71,12 @@ object Calc {
         val gross = grossMs / 60_000
         val breaks = breakMs / 60_000
 
-        // Pflichtpause: > 6 h → 30 min, > 9 h → 45 min.
+        // Pflichtpause: > 6 h → pause6, > 9 h → pause9 (Standard 30 / 45 min, einstellbar).
         // Bereits gestempelte Pausen (Aus … Ein) werden angerechnet.
         val required = when {
             disabled -> 0L
-            gross > NINE_H -> 45L
-            gross > SIX_H -> 30L
+            gross > NINE_H -> pause9
+            gross > SIX_H -> pause6
             else -> 0L
         }
         val auto = maxOf(0L, required - breaks)
