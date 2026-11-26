@@ -2,6 +2,9 @@
 
 Einfache Stempeluhr: Knopf drücken → Zeitstempel wird gespeichert. Kein Hintergrunddienst, kein Timer, nichts zählt hoch.
 
+## Download
+Fertige APK (immer aktuell): `apk/Zeiterfassung.apk` in diesem Branch.
+
 ## Installieren
 1. Ordner in **Android Studio** öffnen (File → Open → Ordner `Zeiterfassung`).
 2. Gradle-Sync abwarten (lädt Android-Plugin und SDK 35 einmalig herunter).
@@ -18,6 +21,14 @@ Voraussetzung: Android 8.0 oder neuer.
 - **Automatische Pause**: mehr als 6 h → 30 min, mehr als 9 h → 45 min.
   Selbst gestempelte Pausen (Aus … Ein) werden angerechnet, es wird also nicht doppelt abgezogen.
 - **Pause abschalten**: Knopf „Auto-Pause heute“ auf dem Startbildschirm, für andere Tage der Schalter im Tagesdetail.
+- **Statistik**: diese Woche (Ist/Soll, noch offen), aktueller Monat und letzte 6 Monate
+  (Summe, Ø pro Tag, Ø pro Woche – jeweils mit Plus/Minus zum Soll). Abschnitte ohne Daten werden ausgeblendet.
+- **Einstellungen (⚙)**: Wochenarbeitszeit (z. B. 40 oder 38,5) und Arbeitstage pro Woche → Tages-Soll.
+  Im Verlauf steht pro Tag das Plus/Minus.
+- **Import CSV/Excel (.xlsx)**: Die App sucht eine Kopfzeile mit „Datum“ + „Beginn/Start/Von/Kommen“ + „Ende/Bis/Gehen“.
+  Ohne Kopfzeile nimmt sie pro Zeile das erste Datum und die zwei Uhrzeiten danach. Vor dem Import gibt es eine
+  Vorschau; Tage, die schon Einträge haben, können übersprungen oder ersetzt werden.
+  Altes .xls bitte vorher als .xlsx oder .csv speichern. Eigene CSV-Exporte lassen sich wieder einlesen.
 - **CSV-Export**: dieser Monat / letzter Monat / alles. Semikolon-getrennt mit UTF-8-BOM, öffnet sich direkt in Excel.
   Spalten: Datum; Wochentag; Beginn; Ende; Brutto; Pause gestempelt; Pause automatisch; Netto; Netto dezimal; Auto-Pause deaktiviert; Stempel – plus eine Summenzeile.
 

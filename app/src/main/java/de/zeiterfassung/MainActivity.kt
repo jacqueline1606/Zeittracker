@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.text.InputType
+import android.widget.EditText
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.View
@@ -26,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var todayText: TextView
     private lateinit var btnPauseToday: Button
     private lateinit var dayList: LinearLayout
+    private lateinit var statsText: TextView
     private var pendingCsv: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +40,10 @@ class MainActivity : Activity() {
         todayText = findViewById(R.id.todayText)
         btnPauseToday = findViewById(R.id.btnPauseToday)
         dayList = findViewById(R.id.dayList)
+        statsText = findViewById(R.id.statsText)
+
+        findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
+        findViewById<View>(R.id.btnImport).setOnClickListener { pickImport() }
 
         findViewById<View>(R.id.btnIn).setOnClickListener { stampNow(Stamp.IN) }
         findViewById<View>(R.id.btnOut).setOnClickListener { stampNow(Stamp.OUT) }
@@ -81,7 +88,9 @@ class MainActivity : Activity() {
 
         val today = LocalDate.now()
         val d = days.firstOrNull { it.date == today }
-        todayText.text = d?.let { Fmt.summary(it) } ?: "Heute noch nichts erfasst."
+        val daily = Prefs.dailyMin(this)
+        todayText.text = d?.let { Fmt.summary(it) + sollLine(it, daily) } ?: "Heute noch nichts erfasst."
+        statsText.text = Stats.text(days, Prefs.weeklyMin(this), Prefs.workdays(this), today)
         btnPauseToday.text =
             if (db.isPauseDisabled(today)) "Auto-Pause heute: AUS  ·  antippen zum Einschalten"
             else "Auto-Pause heute: AN  ·  antippen zum Ausschalten"
@@ -105,11 +114,21 @@ class MainActivity : Activity() {
         top.addView(text(Fmt.date(d.date), 16f, TEXT, bold = true), LinearLayout.LayoutParams(0, WRAP, 1f))
         top.addView(text("${Fmt.dur(d.netMin)} h", 16f, TEXT, bold = true))
         box.addView(top)
+        val daily = Prefs.dailyMin(this)
 
         val span = if (d.start != null) {
             Fmt.time(d.start) + " – " + (d.end?.let { Fmt.timeRel(it, d.date) } ?: "offen")
         } else "–"
-        box.addView(text("$span   ·   ${Fmt.pauseShort(d)}", 13f, DIM).apply { setPadding(0, dp(4), 0, 0) })
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        bottom.addView(text("$span   ·   ${Fmt.pauseShort(d)}", 13f, DIM), LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (daily > 0 && d.grossMin > 0 && !d.open) {
+            val diff = d.netMin - daily
+            bottom.addView(text(Stats.signed(diff), 13f, if (diff >= 0) GREEN else RED))
+        }
+        box.addView(bottom)
         return box
     }
 
@@ -137,7 +156,8 @@ class MainActivity : Activity() {
             content.addView(row)
         }
 
-        val summary = text(Fmt.summary(d), 14f, TEXT).apply {
+        val daily = Prefs.dailyMin(this)
+        val summary = text(Fmt.summary(d) + sollLine(d, daily), 14f, TEXT).apply {
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(12), 0, dp(12))
         }
@@ -150,7 +170,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked ->
                 db.setPauseDisabled(date, !checked)
                 changed()
-                loadDays().firstOrNull { it.date == date }?.let { summary.text = Fmt.summary(it) }
+                loadDays().firstOrNull { it.date == date }?.let { summary.text = Fmt.summary(it) + sollLine(it, daily) }
             }
         }
         content.addView(sw)
@@ -289,6 +309,10 @@ class MainActivity : Activity() {
     @Deprecated("Activity-API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_IMPORT) {
+            data?.data?.takeIf { resultCode == RESULT_OK }?.let { runImport(it) }
+            return
+        }
         if (requestCode != REQ_CSV) return
         val csv = pendingCsv
         pendingCsv = null
@@ -300,6 +324,145 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             toast("Fehler beim Speichern: ${e.message}")
         }
+    }
+
+    // ---------------------------------------------------------------- Einstellungen
+
+    private fun sollLine(d: Day, daily: Long): String =
+        if (daily > 0 && d.grossMin > 0 && !d.open) "\nSoll    ${Fmt.dur(daily)} h  (${Stats.signed(d.netMin - daily)})" else ""
+
+    private fun showSettings() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+        }
+        box.addView(text("Wochenarbeitszeit (Stunden)", 13f, DIM))
+        val weekly = EditText(this).apply {
+            setText(Prefs.hoursText(Prefs.weeklyMin(this@MainActivity)))
+            inputType = InputType.TYPE_CLASS_TEXT
+            hint = "z. B. 40 oder 38,5"
+            setTextColor(TEXT)
+            setHintTextColor(DIM)
+        }
+        box.addView(weekly)
+        box.addView(text("Arbeitstage pro Woche", 13f, DIM).apply { setPadding(0, dp(12), 0, 0) })
+        val days = EditText(this).apply {
+            setText(Prefs.workdays(this@MainActivity).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(TEXT)
+        }
+        box.addView(days)
+        box.addView(text("Daraus ergibt sich das Tages-Soll für das Plus/Minus.\n0 Stunden = kein Soll.", 12f, DIM)
+            .apply { setPadding(0, dp(8), 0, 0) })
+
+        AlertDialog.Builder(this)
+            .setTitle("Einstellungen")
+            .setView(box)
+            .setPositiveButton("Speichern") { _, _ ->
+                val w = Prefs.parseHours(weekly.text.toString())
+                val wd = days.text.toString().trim().toIntOrNull()
+                if (w == null || wd == null || wd !in 1..7) {
+                    toast("Ungültige Eingabe – Stunden z. B. 40 oder 38,5; Tage 1–7")
+                } else {
+                    Prefs.save(this, w, wd)
+                    refresh()
+                    toast("Gespeichert: ${Fmt.dur(w)} h / Woche")
+                }
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    // ---------------------------------------------------------------- Import
+
+    private fun pickImport() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(
+                Intent.EXTRA_MIME_TYPES, arrayOf(
+                    "text/csv", "text/comma-separated-values", "text/plain",
+                    "application/csv", "application/vnd.ms-excel",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "application/octet-stream"
+                )
+            )
+        startActivityForResult(i, REQ_IMPORT)
+    }
+
+    private fun runImport(uri: android.net.Uri) {
+        toast("Datei wird gelesen …")
+        Thread {
+            val result = runCatching { Importer.read(this, uri) }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { showImportPreview(it) },
+                    onFailure = {
+                        AlertDialog.Builder(this)
+                            .setTitle("Import fehlgeschlagen")
+                            .setMessage(it.message ?: it.toString())
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                )
+            }
+        }.start()
+    }
+
+    private fun showImportPreview(rows: List<ImportRow>) {
+        if (rows.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Nichts gefunden")
+                .setMessage(
+                    "In der Datei wurden keine Zeilen mit Datum, Beginn und Ende erkannt.\n\n" +
+                        "Tipp: Spalten mit „Datum“, „Beginn“ und „Ende“ überschreiben, " +
+                        "Datum als TT.MM.JJJJ und Zeiten als HH:MM."
+                )
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val existing = loadDays().associateBy { it.date }
+        val dates = rows.map { it.date }.toSortedSet()
+        val clash = dates.filter { existing.containsKey(it) }
+
+        val msg = buildString {
+            append("${rows.size} Arbeitszeiten an ${dates.size} Tagen gefunden\n")
+            append("${Fmt.csvDate(dates.first())} – ${Fmt.csvDate(dates.last())}\n\n")
+            rows.take(6).forEach {
+                append("${Fmt.csvDate(it.date)}   ${it.start} – ${it.end}\n")
+            }
+            if (rows.size > 6) append("…\n")
+            if (clash.isNotEmpty()) {
+                append("\n${clash.size} dieser Tage haben schon Einträge in der App.")
+            }
+        }
+
+        val b = AlertDialog.Builder(this).setTitle("Import").setMessage(msg)
+        if (clash.isEmpty()) {
+            b.setPositiveButton("Importieren") { _, _ -> doImport(rows, emptyList()) }
+        } else {
+            b.setPositiveButton("Vorhandene ersetzen") { _, _ ->
+                doImport(rows, clash.flatMap { d -> existing.getValue(d).stamps.map { it.id } })
+            }
+            b.setNeutralButton("Vorhandene überspringen") { _, _ ->
+                val skip = clash.toSet()
+                doImport(rows.filter { it.date !in skip }, emptyList())
+            }
+        }
+        b.setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun doImport(rows: List<ImportRow>, deleteIds: List<Long>) {
+        val stamps = ArrayList<Pair<Long, Int>>(rows.size * 2)
+        for (r in rows) {
+            val endDate = if (r.end.isAfter(r.start)) r.date else r.date.plusDays(1) // über Mitternacht
+            stamps.add(Fmt.millis(r.date.atTime(r.start)) to Stamp.IN)
+            stamps.add(Fmt.millis(endDate.atTime(r.end)) to Stamp.OUT)
+        }
+        db.importStamps(deleteIds, stamps)
+        changed()
+        toast("${rows.size} Arbeitszeiten importiert")
     }
 
     // ---------------------------------------------------------------- Helfer
@@ -316,6 +479,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_CSV = 42
+        private const val REQ_IMPORT = 43
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         private val TEXT = 0xFFE6E6E6.toInt()

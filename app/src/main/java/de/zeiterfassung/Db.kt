@@ -44,6 +44,19 @@ class Db private constructor(ctx: Context) :
             list
         }
 
+    /** Import in einer Transaktion: erst [deleteIds] löschen, dann [stamps] (ts, type) einfügen. */
+    fun importStamps(deleteIds: Collection<Long>, stamps: List<Pair<Long, Int>>) {
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            deleteIds.forEach { w.delete("stamps", "id=?", arrayOf(it.toString())) }
+            stamps.forEach { (ts, type) -> w.insert("stamps", null, values(ts, type)) }
+            w.setTransactionSuccessful()
+        } finally {
+            w.endTransaction()
+        }
+    }
+
     fun last(): Stamp? =
         readableDatabase.rawQuery("SELECT id, ts, type FROM stamps ORDER BY ts DESC, id DESC LIMIT 1", null).use { c ->
             if (c.moveToFirst()) Stamp(c.getLong(0), c.getLong(1), c.getInt(2)) else null
