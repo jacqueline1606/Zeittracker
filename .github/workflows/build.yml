@@ -3,6 +3,7 @@ name: APK bauen
 on:
   push:
     branches: [zeiterfassung]
+    paths-ignore: ['apk/**']
   release:
     types: [published]
   workflow_dispatch:
@@ -40,3 +41,14 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk "Zeiterfassung-${{ github.event.release.tag_name }}.apk"
           gh release upload "${{ github.event.release.tag_name }}" "Zeiterfassung-${{ github.event.release.tag_name }}.apk" --clobber
+
+      - name: APK ins Repo legen (fester Download-Link)
+        if: github.event_name != 'release'
+        run: |
+          mkdir -p apk
+          cp app/build/outputs/apk/debug/app-debug.apk apk/Zeiterfassung.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add apk/Zeiterfassung.apk
+          git commit -m "APK aktualisiert [skip ci]" || exit 0
+          git push
