@@ -71,7 +71,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadDays(): List<Day> =
-        Calc.days(db.all(), db.pauseDisabledDays(), Prefs.activeRules(this))
+        Calc.days(db.all(), db.pauseDisabledDays(), Prefs.activeRules(this), db.absences())
 
     private fun refresh() {
         val days = loadDays()
@@ -113,20 +113,26 @@ class MainActivity : Activity() {
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         top.addView(text(Fmt.date(d.date), 16f, TEXT, bold = true), LinearLayout.LayoutParams(0, WRAP, 1f))
-        top.addView(text("${Fmt.dur(d.netMin)} h", 16f, TEXT, bold = true))
+        if (d.stamps.isEmpty()) {
+            top.addView(text(Absence.short(d.absence), 16f, ABS, bold = true))
+        } else {
+            top.addView(text("${Fmt.dur(d.netMin)} h", 16f, TEXT, bold = true))
+        }
         box.addView(top)
         val daily = Prefs.dailyMin(this)
+        val workdays = Prefs.workdays(this)
 
-        val span = if (d.start != null) {
-            Fmt.time(d.start) + " – " + (d.end?.let { Fmt.timeRel(it, d.date) } ?: "offen")
-        } else "–"
+        var span = if (d.start != null) {
+            Fmt.time(d.start) + " – " + (d.end?.let { Fmt.timeRel(it, d.date) } ?: "offen") +
+                "   ·   " + Fmt.pauseShort(d)
+        } else Absence.name(d.absence)
+        if (d.absence != Absence.NONE && d.stamps.isNotEmpty()) span += "   ·   ${Absence.short(d.absence)}"
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(4), 0, 0)
         }
-        bottom.addView(text("$span   ·   ${Fmt.pauseShort(d)}", 13f, DIM), LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (daily > 0 && d.grossMin > 0 && !d.open) {
-            val diff = d.netMin - daily
+        bottom.addView(text(span, 13f, if (d.stamps.isEmpty()) ABS else DIM), LinearLayout.LayoutParams(0, WRAP, 1f))
+        Stats.dayDiff(d, daily, workdays)?.let { diff ->
             bottom.addView(text(Stats.signed(diff), 13f, if (diff >= 0) GREEN else RED))
         }
         box.addView(bottom)
@@ -143,7 +149,19 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), dp(8))
         }
-        content.addView(text("Stempel antippen zum Bearbeiten", 12f, DIM))
+        content.addView(
+            text(
+                if (d.absence != Absence.NONE) "${Absence.name(d.absence)}  ·  antippen zum Ändern"
+                else "Urlaub / Gleitzeit eintragen …", 15f, ABS
+            ).apply {
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener {
+                    dialog?.dismiss()
+                    chooseAbsence(listOf(date)) { showDay(date) }
+                }
+            }
+        )
+        if (d.stamps.isNotEmpty()) content.addView(text("Stempel antippen zum Bearbeiten", 12f, DIM))
 
         d.stamps.forEach { s ->
             val color = if (s.type == Stamp.IN) GREEN else RED
@@ -174,7 +192,7 @@ class MainActivity : Activity() {
                 loadDays().firstOrNull { it.date == date }?.let { summary.text = Fmt.summary(it) + sollLine(it, daily) }
             }
         }
-        content.addView(sw)
+        if (d.stamps.isNotEmpty()) content.addView(sw)
 
         val scroll = ScrollView(this).apply { addView(content) }
         dialog = AlertDialog.Builder(this)
@@ -221,10 +239,23 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- Manuell
 
     private fun manualEntry(preset: LocalDate?) {
-        val opts = arrayOf("Arbeitszeit (Beginn + Ende)", "Nur Einstempeln", "Nur Ausstempeln")
+        val opts = arrayOf(
+            "Arbeitszeit (Beginn + Ende)", "Nur Einstempeln", "Nur Ausstempeln",
+            if (preset == null) "Urlaub (ein oder mehrere Tage)" else "Urlaub",
+            "Halber Urlaubstag", "Gleitzeittag"
+        )
         AlertDialog.Builder(this)
             .setTitle("Manuell eintragen")
             .setItems(opts) { _, which ->
+                if (which >= 3) {
+                    val type = when (which) {
+                        3 -> Absence.VACATION
+                        4 -> Absence.HALF
+                        else -> Absence.FLEX
+                    }
+                    enterAbsence(type, preset)
+                    return@setItems
+                }
                 val withDate: (LocalDate) -> Unit = { date ->
                     when (which) {
                         0 -> pickTime("Beginn", LocalTime.of(8, 0)) { start ->
@@ -251,6 +282,68 @@ class MainActivity : Activity() {
                 if (preset != null) withDate(preset) else pickDate(LocalDate.now(), withDate)
             }
             .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    // ---------------------------------------------------------------- Urlaub / Gleitzeit
+
+    /** Neue Abwesenheit: Urlaub auch über einen Zeitraum, halber Tag und Gleittag für ein Datum. */
+    private fun enterAbsence(type: Int, preset: LocalDate?) {
+        if (preset != null) {
+            saveAbsence(listOf(preset), type)
+            return
+        }
+        if (type != Absence.VACATION) {
+            toast("Datum für ${Absence.name(type)} wählen")
+            pickDate(LocalDate.now()) { saveAbsence(listOf(it), type) }
+            return
+        }
+        toast("Erster Urlaubstag")
+        pickDate(LocalDate.now()) { from ->
+            toast("Letzter Urlaubstag")
+            pickDate(from) { to ->
+                if (to.isBefore(from)) {
+                    toast("Ende liegt vor dem Beginn")
+                } else {
+                    val workdays = Prefs.workdays(this)
+                    val all = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList()
+                    // Bei Zeiträumen nur Arbeitstage (z. B. Mo–Fr), einzelner Tag immer
+                    val selected = if (all.size == 1) all else all.filter { it.dayOfWeek.value <= workdays }
+                    if (selected.isEmpty()) toast("Keine Arbeitstage im Zeitraum") else saveAbsence(selected, type)
+                }
+            }
+        }
+    }
+
+    private fun saveAbsence(days: List<LocalDate>, type: Int) {
+        db.setAbsence(days, type)
+        changed()
+        if (days.size == 1) {
+            toast("${Absence.name(type)} eingetragen")
+            showDay(days.first())
+        } else {
+            val n = days.size
+            toast("Urlaub eingetragen: $n Arbeitstage (${Fmt.csvDate(days.first())} – ${Fmt.csvDate(days.last())})")
+        }
+    }
+
+    /** Auswahl im Tagesdialog: Art ändern oder entfernen. */
+    private fun chooseAbsence(days: List<LocalDate>, after: () -> Unit) {
+        val opts = arrayOf("Urlaub", "Halber Urlaubstag", "Gleitzeittag", "Entfernen")
+        AlertDialog.Builder(this)
+            .setTitle("Abwesenheit")
+            .setItems(opts) { _, which ->
+                val type = when (which) {
+                    0 -> Absence.VACATION
+                    1 -> Absence.HALF
+                    2 -> Absence.FLEX
+                    else -> Absence.NONE
+                }
+                db.setAbsence(days, type)
+                changed()
+                if (loadDays().any { it.date == days.first() }) after()
+            }
+            .setNegativeButton("Abbrechen") { _, _ -> after() }
             .show()
     }
 
@@ -329,8 +422,16 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- Einstellungen
 
-    private fun sollLine(d: Day, daily: Long): String =
-        if (daily > 0 && d.grossMin > 0 && !d.open) "\nSoll    ${Fmt.dur(daily)} h  (${Stats.signed(d.netMin - daily)})" else ""
+    private fun sollLine(d: Day, daily: Long): String {
+        val diff = Stats.dayDiff(d, daily, Prefs.workdays(this)) ?: return ""
+        val soll = Stats.sollFor(d.date, daily, Prefs.workdays(this))
+        val credit = Stats.credit(d, daily)
+        return buildString {
+            append(if (d.stamps.isEmpty()) "\n\n" else "\n")
+            if (credit > 0) append("Gutschr ${Fmt.dur(credit)} h\n")
+            append("Soll    ${Fmt.dur(soll)} h  (${Stats.signed(diff)})")
+        }
+    }
 
     private fun showSettings() {
         val box = LinearLayout(this).apply {
@@ -571,5 +672,6 @@ class MainActivity : Activity() {
         private val DIM = 0xFF8A8A8A.toInt()
         private val GREEN = 0xFF34C759.toInt()
         private val RED = 0xFFFF453A.toInt()
+        private val ABS = 0xFF64D2FF.toInt()
     }
 }

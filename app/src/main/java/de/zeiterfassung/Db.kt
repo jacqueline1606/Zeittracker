@@ -15,16 +15,52 @@ data class Stamp(val id: Long, val ts: Long, val type: Int) {
 }
 
 class Db private constructor(ctx: Context) :
-    SQLiteOpenHelper(ctx, "zeiterfassung.db", null, 1) {
+    SQLiteOpenHelper(ctx, "zeiterfassung.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE stamps (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, type INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX idx_stamps_ts ON stamps(ts)")
         // Tage, an denen die automatische Pause deaktiviert ist (yyyy-MM-dd)
         db.execSQL("CREATE TABLE no_pause (day TEXT PRIMARY KEY)")
+        createAbsences(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createAbsences(db)
+    }
+
+    /** Urlaub / halber Urlaub / Gleitzeittag – höchstens ein Eintrag pro Tag. */
+    private fun createAbsences(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS absences (day TEXT PRIMARY KEY, type INTEGER NOT NULL)")
+    }
+
+    fun absences(): Map<LocalDate, Int> =
+        readableDatabase.rawQuery("SELECT day, type FROM absences", null).use { c ->
+            val map = HashMap<LocalDate, Int>()
+            while (c.moveToNext()) map[LocalDate.parse(c.getString(0))] = c.getInt(1)
+            map
+        }
+
+    fun setAbsence(days: Collection<LocalDate>, type: Int) {
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            for (d in days) {
+                if (type == Absence.NONE) {
+                    w.delete("absences", "day=?", arrayOf(d.toString()))
+                } else {
+                    w.insertWithOnConflict(
+                        "absences", null,
+                        ContentValues().apply { put("day", d.toString()); put("type", type) },
+                        SQLiteDatabase.CONFLICT_REPLACE
+                    )
+                }
+            }
+            w.setTransactionSuccessful()
+        } finally {
+            w.endTransaction()
+        }
+    }
 
     fun add(ts: Long, type: Int): Long =
         writableDatabase.insert("stamps", null, values(ts, type))

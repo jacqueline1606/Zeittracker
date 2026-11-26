@@ -11,6 +11,28 @@ import java.util.Locale
 /** Pausenregel: bei mehr als [afterMin] Minuten Arbeit werden [pauseMin] Minuten Pause abgezogen. */
 data class PauseRule(val afterMin: Long, val pauseMin: Long)
 
+/** Abwesenheitsarten. */
+object Absence {
+    const val NONE = 0
+    const val VACATION = 1      // Urlaub ganzer Tag → Gutschrift = Tages-Soll
+    const val HALF = 2          // halber Urlaubstag → Gutschrift = halbes Tages-Soll
+    const val FLEX = 3          // Gleitzeittag → keine Gutschrift, Soll wird vom Saldo abgezogen
+
+    fun name(t: Int): String = when (t) {
+        VACATION -> "Urlaub"
+        HALF -> "Halber Urlaubstag"
+        FLEX -> "Gleitzeittag"
+        else -> ""
+    }
+
+    fun short(t: Int): String = when (t) {
+        VACATION -> "Urlaub"
+        HALF -> "½ Urlaub"
+        FLEX -> "Gleittag"
+        else -> ""
+    }
+}
+
 /** Auswertung eines Tages. Alle Zeiten in Minuten. */
 data class Day(
     val date: LocalDate,
@@ -21,8 +43,11 @@ data class Day(
     val pauseDisabled: Boolean,
     val open: Boolean,          // eingestempelt, aber noch nicht ausgestempelt
     val start: Long?,
-    val end: Long?
+    val end: Long?,
+    val absence: Int = Absence.NONE
 ) {
+    val worked: Boolean get() = grossMin > 0
+
     val netMin: Long get() = grossMin - autoPauseMin
     val totalPauseMin: Long get() = stampedBreakMin + autoPauseMin
 }
@@ -38,7 +63,8 @@ object Calc {
      */
     fun days(
         all: List<Stamp>, noPause: Set<LocalDate>,
-        rules: List<PauseRule> = LEGAL_RULES
+        rules: List<PauseRule> = LEGAL_RULES,
+        absences: Map<LocalDate, Int> = emptyMap()
     ): List<Day> {
         val stampsByDay = LinkedHashMap<LocalDate, MutableList<Stamp>>()
         val intervals = HashMap<LocalDate, MutableList<LongArray>>()
@@ -57,9 +83,18 @@ object Calc {
         }
 
         val openDay = openIn?.let { Fmt.localDate(it.ts) }
-        return stampsByDay.map { (date, list) ->
+        val result = stampsByDay.map { (date, list) ->
             build(date, list, intervals[date].orEmpty(), date in noPause, date == openDay, rules)
-        }.sortedByDescending { it.date }
+                .copy(absence = absences[date] ?: Absence.NONE)
+        }.toMutableList()
+        // Tage, an denen nur eine Abwesenheit eingetragen ist
+        val have = result.map { it.date }.toHashSet()
+        for ((date, type) in absences) {
+            if (date !in have && type != Absence.NONE) {
+                result.add(Day(date, emptyList(), 0, 0, 0, date in noPause, false, null, null, type))
+            }
+        }
+        return result.sortedByDescending { it.date }
     }
 
     private fun build(
@@ -122,6 +157,11 @@ object Fmt {
         (if (t == Stamp.IN) "Eingestempelt " else "Ausgestempelt ") + time(ts)
 
     fun summary(d: Day): String = buildString {
+        if (d.absence != Absence.NONE) {
+            append(Absence.name(d.absence))
+            if (d.stamps.isEmpty()) return@buildString
+            append("\n\n")
+        }
         append("Brutto  ${dur(d.grossMin)} h\n")
         append("Pause   ${dur(d.totalPauseMin)} h")
         if (d.autoPauseMin > 0) append("  (${dur(d.autoPauseMin)} automatisch)")
@@ -144,7 +184,7 @@ object Csv {
         val sb = StringBuilder("﻿") // BOM, damit Excel Umlaute richtig liest
         row(sb, listOf(
             "Datum", "Wochentag", "Beginn", "Ende", "Brutto", "Pause gestempelt",
-            "Pause automatisch", "Netto", "Netto dezimal", "Auto-Pause deaktiviert", "Stempel"
+            "Pause automatisch", "Netto", "Netto dezimal", "Auto-Pause deaktiviert", "Abwesenheit", "Stempel"
         ))
         var total = 0L
         for (d in days) {
@@ -160,10 +200,11 @@ object Csv {
                 Fmt.dur(d.netMin),
                 Fmt.dec(d.netMin),
                 if (d.pauseDisabled) "ja" else "nein",
+                Absence.name(d.absence),
                 d.stamps.joinToString(" | ") { "${Fmt.type(it.type)} ${Fmt.timeRel(it.ts, d.date)}" }
             ))
         }
-        row(sb, listOf("", "", "", "", "", "", "Summe", Fmt.dur(total), Fmt.dec(total), "", ""))
+        row(sb, listOf("", "", "", "", "", "", "Summe", Fmt.dur(total), Fmt.dec(total), "", "", ""))
         return sb.toString()
     }
 

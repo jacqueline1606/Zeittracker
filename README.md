@@ -17,6 +17,10 @@ Voraussetzung: Android 8.0 oder neuer.
 - **Grün = Einstempeln, Rot = Ausstempeln** – in der App und im Widget.
 - **Widget** „Stempeluhr“: lange auf den Homescreen drücken → Widgets → Zeiterfassung. Zeigt den letzten Stempel; Tipp auf den Text öffnet die App.
 - **Manuell eintragen**: ganze Arbeitszeit (Beginn + Ende) oder einzelne Ein-/Aus-Stempel, beliebiges Datum.
+- **Urlaub, halbe Urlaubstage, Gleitzeittage**: über „+ Manuell eintragen“ (Urlaub auch als Zeitraum –
+  es werden nur Arbeitstage markiert) oder im Tagesdetail. Urlaub wird mit dem Tages-Soll gutgeschrieben,
+  ein halber Tag mit dem halben Soll; ein Gleittag zählt 0 h und verbraucht so Überstunden.
+  Die Statistik zeigt Saldo, genommene Urlaubstage und Gleittage; der CSV-Export hat eine Spalte „Abwesenheit“.
 - **Bearbeiten**: Tag im Verlauf antippen → Stempel antippen → Uhrzeit/Datum ändern, Ein↔Aus tauschen, löschen.
 - **Automatische Pause**: Schieberegler „Gesetzliche Pausenregelung“ in den Einstellungen (Standard: an) –
   mehr als 6 h → 30 min, mehr als 9 h → 45 min. Ausgeschaltet lassen sich eigene Regeln anlegen
