@@ -8,6 +8,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** Pausenregel: bei mehr als [afterMin] Minuten Arbeit werden [pauseMin] Minuten Pause abgezogen. */
+data class PauseRule(val afterMin: Long, val pauseMin: Long)
+
 /** Auswertung eines Tages. Alle Zeiten in Minuten. */
 data class Day(
     val date: LocalDate,
@@ -25,8 +28,8 @@ data class Day(
 }
 
 object Calc {
-    private const val SIX_H = 6 * 60L
-    private const val NINE_H = 9 * 60L
+    /** Gesetzliche Regelung: mehr als 6 h → 30 min, mehr als 9 h → 45 min. */
+    val LEGAL_RULES = listOf(PauseRule(6 * 60L, 30L), PauseRule(9 * 60L, 45L))
 
     /**
      * Paart Ein/Aus-Stempel und fasst sie pro Tag zusammen.
@@ -35,7 +38,7 @@ object Calc {
      */
     fun days(
         all: List<Stamp>, noPause: Set<LocalDate>,
-        pause6: Long = 30L, pause9: Long = 45L
+        rules: List<PauseRule> = LEGAL_RULES
     ): List<Day> {
         val stampsByDay = LinkedHashMap<LocalDate, MutableList<Stamp>>()
         val intervals = HashMap<LocalDate, MutableList<LongArray>>()
@@ -55,14 +58,14 @@ object Calc {
 
         val openDay = openIn?.let { Fmt.localDate(it.ts) }
         return stampsByDay.map { (date, list) ->
-            build(date, list, intervals[date].orEmpty(), date in noPause, date == openDay, pause6, pause9)
+            build(date, list, intervals[date].orEmpty(), date in noPause, date == openDay, rules)
         }.sortedByDescending { it.date }
     }
 
     private fun build(
         date: LocalDate, list: List<Stamp>, iv: List<LongArray>,
         disabled: Boolean, open: Boolean,
-        pause6: Long, pause9: Long
+        rules: List<PauseRule>
     ): Day {
         val grossMs = iv.sumOf { it[1] - it[0] }
         var breakMs = 0L
@@ -71,14 +74,10 @@ object Calc {
         val gross = grossMs / 60_000
         val breaks = breakMs / 60_000
 
-        // Pflichtpause: > 6 h → pause6, > 9 h → pause9 (Standard 30 / 45 min, einstellbar).
+        // Pause nach der Regel mit der höchsten überschrittenen Schwelle.
         // Bereits gestempelte Pausen (Aus … Ein) werden angerechnet.
-        val required = when {
-            disabled -> 0L
-            gross > NINE_H -> pause9
-            gross > SIX_H -> pause6
-            else -> 0L
-        }
+        val required = if (disabled) 0L
+        else rules.filter { gross > it.afterMin }.maxByOrNull { it.afterMin }?.pauseMin ?: 0L
         val auto = maxOf(0L, required - breaks)
 
         return Day(

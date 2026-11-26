@@ -71,7 +71,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadDays(): List<Day> =
-        Calc.days(db.all(), db.pauseDisabledDays(), Prefs.pause6(this), Prefs.pause9(this))
+        Calc.days(db.all(), db.pauseDisabledDays(), Prefs.activeRules(this))
 
     private fun refresh() {
         val days = loadDays()
@@ -353,22 +353,40 @@ class MainActivity : Activity() {
             setTextColor(TEXT)
         }
         box.addView(days)
-        box.addView(text("Auto-Pause ab mehr als 6 h (Minuten)", 13f, DIM).apply { setPadding(0, dp(12), 0, 0) })
-        val p6 = EditText(this).apply {
-            setText(Prefs.pause6(this@MainActivity).toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setTextColor(TEXT)
-        }
-        box.addView(p6)
-        box.addView(text("Auto-Pause ab mehr als 9 h (Minuten)", 13f, DIM).apply { setPadding(0, dp(12), 0, 0) })
-        val p9 = EditText(this).apply {
-            setText(Prefs.pause9(this@MainActivity).toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setTextColor(TEXT)
-        }
-        box.addView(p9)
         box.addView(text("Daraus ergibt sich das Tages-Soll für das Plus/Minus.\n0 Stunden = kein Soll.", 12f, DIM)
             .apply { setPadding(0, dp(8), 0, 0) })
+
+        // --- Pausenregelung
+        box.addView(text("Automatische Pause", 13f, DIM).apply { setPadding(0, dp(20), 0, 0) })
+        val legal = Switch(this).apply {
+            text = "Gesetzliche Pausenregelung\n30 min ab 6 h · 45 min ab 9 h"
+            setTextColor(TEXT)
+            textSize = 15f
+            minHeight = dp(48)
+            isChecked = Prefs.legalPause(this@MainActivity)
+            thumbTintList = getColorStateList(R.color.switch_thumb)
+            trackTintList = getColorStateList(R.color.switch_track)
+        }
+        box.addView(legal)
+
+        val custom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        custom.addView(text("Eigene Regeln – gilt jeweils die höchste überschrittene Grenze:", 12f, DIM)
+            .apply { setPadding(0, dp(8), 0, dp(4)) })
+        val ruleRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        custom.addView(ruleRows)
+        Prefs.customRules(this).forEach { addRuleRow(ruleRows, it) }
+        custom.addView(Button(this).apply {
+            text = "+ Regel hinzufügen"
+            isAllCaps = false
+            setTextColor(TEXT)
+            setBackgroundResource(R.drawable.btn_bg)
+            stateListAnimator = null
+            setOnClickListener { addRuleRow(ruleRows, null) }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+        custom.visibility = if (legal.isChecked) View.GONE else View.VISIBLE
+        legal.setOnCheckedChangeListener { _, on -> custom.visibility = if (on) View.GONE else View.VISIBLE }
+        box.addView(custom)
+        box.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(12)))
 
         AlertDialog.Builder(this)
             .setTitle("Einstellungen")
@@ -376,14 +394,13 @@ class MainActivity : Activity() {
             .setPositiveButton("Speichern") { _, _ ->
                 val w = Prefs.parseHours(weekly.text.toString())
                 val wd = days.text.toString().trim().toIntOrNull()
-                val m6 = p6.text.toString().trim().toLongOrNull()
-                val m9 = p9.text.toString().trim().toLongOrNull()
+                val rules = readRules(ruleRows)
                 if (w == null || wd == null || wd !in 1..7) {
                     toast("Ungültige Eingabe – Stunden z. B. 40 oder 38,5; Tage 1–7")
-                } else if (m6 == null || m9 == null || m6 !in 0..180 || m9 !in 0..180) {
-                    toast("Pausenlänge bitte in Minuten (0–180)")
+                } else if (!legal.isChecked && rules == null) {
+                    toast("Regel ungültig – ab z. B. 6 oder 5,5 Stunden, Pause 0–180 Minuten")
                 } else {
-                    Prefs.save(this, w, wd, m6, m9)
+                    Prefs.save(this, w, wd, legal.isChecked, rules ?: Prefs.customRules(this))
                     StampWidget.refreshAll(this)
                     refresh()
                     toast("Gespeichert: ${Fmt.dur(w)} h / Woche")
@@ -391,6 +408,54 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Abbrechen", null)
             .show()
+    }
+
+    /** Eine Zeile: „ab [__] h  →  [__] min  ✕“ */
+    private fun addRuleRow(parent: LinearLayout, rule: PauseRule?) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        fun field(value: String, hintText: String, type: Int) = EditText(this).apply {
+            setText(value)
+            hint = hintText
+            inputType = type
+            setTextColor(TEXT)
+            setHintTextColor(DIM)
+            gravity = android.view.Gravity.CENTER
+        }
+        row.addView(text("ab ", 15f, TEXT))
+        row.addView(
+            field(rule?.let { Prefs.hoursText(it.afterMin) } ?: "", "Std.", InputType.TYPE_CLASS_TEXT),
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        row.addView(text(" h  →  ", 15f, TEXT))
+        row.addView(
+            field(rule?.pauseMin?.toString() ?: "", "Min.", InputType.TYPE_CLASS_NUMBER),
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        row.addView(text(" min", 15f, TEXT))
+        row.addView(text("  ✕", 18f, RED).apply {
+            setPadding(dp(8), dp(8), dp(4), dp(8))
+            setOnClickListener { parent.removeView(row) }
+        })
+        parent.addView(row)
+    }
+
+    /** Liest alle Regelzeilen; leere Zeilen werden ignoriert, null bei ungültiger Eingabe. */
+    private fun readRules(parent: LinearLayout): List<PauseRule>? {
+        val rules = ArrayList<PauseRule>()
+        for (i in 0 until parent.childCount) {
+            val row = parent.getChildAt(i) as LinearLayout
+            val hours = (row.getChildAt(1) as EditText).text.toString().trim()
+            val mins = (row.getChildAt(3) as EditText).text.toString().trim()
+            if (hours.isEmpty() && mins.isEmpty()) continue
+            val after = Prefs.parseHours(hours) ?: return null
+            val pause = mins.toLongOrNull() ?: return null
+            if (pause !in 0..180 || after > 24 * 60) return null
+            rules.add(PauseRule(after, pause))
+        }
+        return rules.distinctBy { it.afterMin }.sortedBy { it.afterMin }
     }
 
     // ---------------------------------------------------------------- Import

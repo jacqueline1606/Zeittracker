@@ -21,16 +21,30 @@ object Prefs {
         return if (wd > 0) weeklyMin(ctx) / wd else 0L
     }
 
-    /** Auto-Pause in Minuten bei mehr als 6 h bzw. mehr als 9 h. */
-    fun pause6(ctx: Context): Long = sp(ctx).getLong("pause6", 30L)
-    fun pause9(ctx: Context): Long = sp(ctx).getLong("pause9", 45L)
+    /** Gesetzliche Pausenregelung aktiv? (Standard: ja) */
+    fun legalPause(ctx: Context): Boolean = sp(ctx).getBoolean("legal_pause", true)
 
-    fun save(ctx: Context, weeklyMin: Long, workdays: Int, pause6: Long, pause9: Long) {
+    /** Eigene Regeln (gespeichert als "360:30;540:45"). Vorbelegt mit der gesetzlichen Regelung. */
+    fun customRules(ctx: Context): List<PauseRule> {
+        val raw = sp(ctx).getString("pause_rules", null) ?: return Calc.LEGAL_RULES
+        return raw.split(';').mapNotNull { part ->
+            val p = part.split(':')
+            val a = p.getOrNull(0)?.toLongOrNull()
+            val m = p.getOrNull(1)?.toLongOrNull()
+            if (a != null && m != null) PauseRule(a, m) else null
+        }.sortedBy { it.afterMin }
+    }
+
+    /** Die Regeln, die tatsächlich gerechnet werden. */
+    fun activeRules(ctx: Context): List<PauseRule> =
+        if (legalPause(ctx)) Calc.LEGAL_RULES else customRules(ctx)
+
+    fun save(ctx: Context, weeklyMin: Long, workdays: Int, legal: Boolean, rules: List<PauseRule>) {
         sp(ctx).edit()
             .putLong("weekly_min", weeklyMin)
             .putInt("workdays", workdays)
-            .putLong("pause6", pause6)
-            .putLong("pause9", pause9)
+            .putBoolean("legal_pause", legal)
+            .putString("pause_rules", rules.sortedBy { it.afterMin }.joinToString(";") { "${it.afterMin}:${it.pauseMin}" })
             .apply()
     }
 
