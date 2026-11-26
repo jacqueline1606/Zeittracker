@@ -21,7 +21,9 @@ Voraussetzung: Android 8.0 oder neuer.
   es werden nur Arbeitstage markiert) oder im Tagesdetail. Urlaub wird mit dem Tages-Soll gutgeschrieben,
   ein halber Tag mit dem halben Soll; ein Gleittag zählt 0 h und verbraucht so Überstunden.
   Die Statistik zeigt Saldo, genommene Urlaubstage und Gleittage; der CSV-Export hat eine Spalte „Abwesenheit“.
-- **Bearbeiten**: Tag im Verlauf antippen → Stempel antippen → Uhrzeit/Datum ändern, Ein↔Aus tauschen, löschen.
+- **Stempel korrigieren**: jeden Stempel antippen (✎) – auf der Startseite unter „Heute“, im Tagesdetail
+  (Tag im Verlauf antippen) oder den letzten Stempel über die Statuszeile bzw. die Zeile unter den Widget-Knöpfen.
+  Im Korrektur-Fenster lassen sich Ein/Aus, Datum und Uhrzeit ändern oder der Stempel löschen.
 - **Automatische Pause**: Schieberegler „Gesetzliche Pausenregelung“ in den Einstellungen (Standard: an) –
   mehr als 6 h → 30 min, mehr als 9 h → 45 min. Ausgeschaltet lassen sich eigene Regeln anlegen
   („ab X h → Y min“, beliebig viele); es gilt jeweils die höchste überschrittene Grenze.

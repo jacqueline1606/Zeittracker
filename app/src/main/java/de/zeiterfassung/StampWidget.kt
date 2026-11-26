@@ -49,7 +49,10 @@ class StampWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(
                 R.id.wLast,
                 PendingIntent.getActivity(
-                    ctx, 3, Intent(ctx, MainActivity::class.java),
+                    ctx, 3,
+                    Intent(ctx, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_EDIT_LAST, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
@@ -57,7 +60,7 @@ class StampWidget : AppWidgetProvider() {
             v.setTextViewText(
                 R.id.wLast,
                 if (last == null) "Noch keine Stempel"
-                else "Zuletzt: ${Fmt.type(last.type)} ${Fmt.timeRel(last.ts)}"
+                else "Zuletzt: ${Fmt.type(last.type)} ${Fmt.timeRel(last.ts)}  ✎"
             )
             return v
         }

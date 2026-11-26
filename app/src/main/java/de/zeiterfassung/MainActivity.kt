@@ -26,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var db: Db
     private lateinit var status: TextView
     private lateinit var todayText: TextView
+    private lateinit var todayStamps: LinearLayout
     private lateinit var pauseSwitch: Switch
     private lateinit var dayList: LinearLayout
     private lateinit var statsText: TextView
@@ -38,6 +39,9 @@ class MainActivity : Activity() {
 
         status = findViewById(R.id.status)
         todayText = findViewById(R.id.todayText)
+        todayStamps = findViewById(R.id.todayStamps)
+        status.setOnClickListener { editLast() }
+        if (savedInstanceState == null) handleIntent(intent)
         pauseSwitch = findViewById(R.id.pauseSwitch)
         dayList = findViewById(R.id.dayList)
         statsText = findViewById(R.id.statsText)
@@ -49,6 +53,20 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.btnOut).setOnClickListener { stampNow(Stamp.OUT) }
         findViewById<View>(R.id.btnManual).setOnClickListener { manualEntry(null) }
         findViewById<View>(R.id.btnExport).setOnClickListener { exportCsv() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Aus dem Widget: direkt den letzten Stempel korrigieren. */
+    private fun handleIntent(i: Intent?) {
+        if (i != null && i.getBooleanExtra(EXTRA_EDIT_LAST, false)) {
+            i.removeExtra(EXTRA_EDIT_LAST)
+            editLast()
+        }
     }
 
     override fun onResume() {
@@ -78,14 +96,15 @@ class MainActivity : Activity() {
         val last = db.last()
         status.text = when {
             last == null -> "Noch keine Stempel"
-            last.type == Stamp.IN -> "Eingestempelt seit ${Fmt.timeRel(last.ts)}"
-            else -> "Ausgestempelt seit ${Fmt.timeRel(last.ts)}"
+            last.type == Stamp.IN -> "Eingestempelt seit ${Fmt.timeRel(last.ts)}   ✎"
+            else -> "Ausgestempelt seit ${Fmt.timeRel(last.ts)}   ✎"
         }
 
         val today = LocalDate.now()
         val d = days.firstOrNull { it.date == today }
         val daily = Prefs.dailyMin(this)
         todayText.text = d?.let { Fmt.summary(it) + sollLine(it, daily) } ?: "Heute noch nichts erfasst."
+        fillStampList(todayStamps, d?.stamps.orEmpty(), today)
         statsText.text = Stats.text(days, Prefs.weeklyMin(this), Prefs.workdays(this), today)
         // Schieberegler setzen, ohne den Listener auszulösen
         pauseSwitch.setOnCheckedChangeListener(null)
@@ -165,11 +184,11 @@ class MainActivity : Activity() {
 
         d.stamps.forEach { s ->
             val color = if (s.type == Stamp.IN) GREEN else RED
-            val row = text("${Fmt.type(s.type)}     ${Fmt.timeRel(s.ts, date)}", 18f, color).apply {
+            val row = text("${Fmt.type(s.type)}     ${Fmt.timeRel(s.ts, date)}     ✎", 18f, color).apply {
                 setPadding(0, dp(10), 0, dp(10))
                 setOnClickListener {
                     dialog?.dismiss()
-                    editStamp(s, date)
+                    editStamp(s) { showDay(it) }
                 }
             }
             content.addView(row)
@@ -203,37 +222,106 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun editStamp(s: Stamp, day: LocalDate) {
-        val other = if (s.type == Stamp.IN) "Aus" else "Ein"
-        val opts = arrayOf("Uhrzeit ändern", "Datum ändern", "Umwandeln in „$other“", "Löschen")
-        AlertDialog.Builder(this)
-            .setTitle("${Fmt.type(s.type)} ${Fmt.timeRel(s.ts, day)}")
-            .setItems(opts) { _, which ->
-                val t = Fmt.ldt(s.ts)
-                when (which) {
-                    0 -> pickTime("Neue Uhrzeit", t.toLocalTime()) { nt ->
-                        db.update(s.id, Fmt.millis(t.toLocalDate().atTime(nt)), s.type)
-                        changed(); showDay(day)
-                    }
-                    1 -> pickDate(t.toLocalDate()) { nd ->
-                        db.update(s.id, Fmt.millis(nd.atTime(t.toLocalTime())), s.type)
-                        changed(); showDay(nd)
-                    }
-                    2 -> {
-                        db.update(s.id, s.ts, if (s.type == Stamp.IN) Stamp.OUT else Stamp.IN)
-                        changed(); showDay(day)
-                    }
-                    else -> AlertDialog.Builder(this)
-                        .setMessage("Diesen Stempel wirklich löschen?")
-                        .setPositiveButton("Löschen") { _, _ ->
-                            db.delete(s.id); changed(); showDay(day)
-                        }
-                        .setNegativeButton("Abbrechen") { _, _ -> showDay(day) }
-                        .show()
-                }
+    /**
+     * Ein Fenster zum Korrigieren eines Stempels: Ein/Aus, Datum, Uhrzeit, Löschen.
+     * [after] wird nach Speichern/Löschen/Abbrechen aufgerufen (z. B. Tagesansicht wieder öffnen).
+     */
+    private fun editStamp(s: Stamp, after: ((LocalDate) -> Unit)? = null) {
+        val orig = Fmt.ldt(s.ts)
+        var date = orig.toLocalDate()
+        var time = orig.toLocalTime().withSecond(0).withNano(0)
+        var type = s.type
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+        }
+
+        // Ein / Aus
+        val typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnIn = Button(this)
+        val btnOut = Button(this)
+        fun paintType() {
+            listOf(btnIn to Stamp.IN, btnOut to Stamp.OUT).forEach { (b, t) ->
+                val sel = type == t
+                b.setTextColor(if (!sel) DIM else if (t == Stamp.IN) GREEN else RED)
+                b.text = (if (sel) "● " else "○ ") + (if (t == Stamp.IN) "Ein" else "Aus")
             }
-            .setNegativeButton("Abbrechen") { _, _ -> showDay(day) }
+        }
+        listOf(btnIn to Stamp.IN, btnOut to Stamp.OUT).forEachIndexed { i, (b, t) ->
+            b.isAllCaps = false
+            b.textSize = 16f
+            b.setBackgroundResource(R.drawable.btn_bg)
+            b.stateListAnimator = null
+            b.setOnClickListener { type = t; paintType() }
+            typeRow.addView(b, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+                if (i == 0) marginEnd = dp(6) else marginStart = dp(6)
+            })
+        }
+        paintType()
+        box.addView(typeRow)
+
+        // Datum + Uhrzeit
+        fun pickerButton() = Button(this).apply {
+            isAllCaps = false
+            textSize = 18f
+            setTextColor(TEXT)
+            setBackgroundResource(R.drawable.btn_bg)
+            stateListAnimator = null
+        }
+        box.addView(text("Datum", 13f, DIM).apply { setPadding(0, dp(16), 0, dp(4)) })
+        val btnDate = pickerButton().apply { text = Fmt.date(date) }
+        btnDate.setOnClickListener { pickDate(date) { date = it; btnDate.text = Fmt.date(it) } }
+        box.addView(btnDate, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        box.addView(text("Uhrzeit", 13f, DIM).apply { setPadding(0, dp(12), 0, dp(4)) })
+        val btnTime = pickerButton().apply { text = time.toString() }
+        btnTime.setOnClickListener { pickTime("Uhrzeit", time) { time = it; btnTime.text = it.toString() } }
+        box.addView(btnTime, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        box.addView(
+            text("Vorher: ${Fmt.type(s.type)} ${Fmt.date(orig.toLocalDate())} ${Fmt.time(s.ts)}", 12f, DIM)
+                .apply { setPadding(0, dp(12), 0, 0) }
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("Stempel korrigieren")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Speichern") { _, _ ->
+                db.update(s.id, Fmt.millis(date.atTime(time)), type)
+                changed()
+                toast("Gespeichert: ${Fmt.type(type)} ${time}")
+                after?.invoke(date)
+            }
+            .setNeutralButton("Löschen") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setMessage("Stempel „${Fmt.type(s.type)} ${Fmt.time(s.ts)}“ wirklich löschen?")
+                    .setPositiveButton("Löschen") { _, _ ->
+                        db.delete(s.id); changed(); toast("Gelöscht")
+                        after?.invoke(orig.toLocalDate())
+                    }
+                    .setNegativeButton("Abbrechen") { _, _ -> editStamp(s, after) }
+                    .show()
+            }
+            .setNegativeButton("Abbrechen") { _, _ -> after?.invoke(orig.toLocalDate()) }
             .show()
+    }
+
+    /** Letzten Stempel korrigieren (Statuszeile, Widget). */
+    private fun editLast() {
+        val last = db.last()
+        if (last == null) toast("Noch keine Stempel") else editStamp(last)
+    }
+
+    /** Stempel als antippbare Zeilen (Startseite „Heute“). */
+    private fun fillStampList(box: LinearLayout, stamps: List<Stamp>, day: LocalDate) {
+        box.removeAllViews()
+        stamps.forEach { s ->
+            box.addView(text("${Fmt.type(s.type)}   ${Fmt.timeRel(s.ts, day)}   ✎", 16f, if (s.type == Stamp.IN) GREEN else RED).apply {
+                setPadding(0, dp(6), 0, dp(6))
+                setOnClickListener { editStamp(s) }
+            })
+        }
     }
 
     // ---------------------------------------------------------------- Manuell
@@ -666,6 +754,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_CSV = 42
         private const val REQ_IMPORT = 43
+        const val EXTRA_EDIT_LAST = "edit_last"
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         private val TEXT = 0xFFE6E6E6.toInt()

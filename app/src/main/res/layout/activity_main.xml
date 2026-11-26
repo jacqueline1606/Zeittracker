@@ -44,6 +44,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:background="@drawable/btn_bg"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
             android:textColor="@color/text_dim"
             android:textSize="15sp" />
 
@@ -125,6 +130,13 @@
                 android:fontFamily="monospace"
                 android:textColor="@color/text"
                 android:textSize="15sp" />
+
+            <LinearLayout
+                android:id="@+id/todayStamps"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
 
             <Switch
                 android:id="@+id/pauseSwitch"
