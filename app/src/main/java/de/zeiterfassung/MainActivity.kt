@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var dayList: LinearLayout
     private lateinit var statsText: TextView
     private var pendingCsv: String? = null
+    private var photoUri: android.net.Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,18 +42,23 @@ class MainActivity : Activity() {
         todayText = findViewById(R.id.todayText)
         todayStamps = findViewById(R.id.todayStamps)
         status.setOnClickListener { editLast() }
+        photoUri = savedInstanceState?.getString(KEY_PHOTO)?.let { android.net.Uri.parse(it) }
         if (savedInstanceState == null) handleIntent(intent)
         pauseSwitch = findViewById(R.id.pauseSwitch)
         dayList = findViewById(R.id.dayList)
         statsText = findViewById(R.id.statsText)
 
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
-        findViewById<View>(R.id.btnImport).setOnClickListener { pickImport() }
 
         findViewById<View>(R.id.btnIn).setOnClickListener { stampNow(Stamp.IN) }
         findViewById<View>(R.id.btnOut).setOnClickListener { stampNow(Stamp.OUT) }
         findViewById<View>(R.id.btnManual).setOnClickListener { manualEntry(null) }
         findViewById<View>(R.id.btnExport).setOnClickListener { exportCsv() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        photoUri?.let { outState.putString(KEY_PHOTO, it.toString()) } // Kamera-App kann unsere App beenden
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -495,6 +501,14 @@ class MainActivity : Activity() {
             data?.data?.takeIf { resultCode == RESULT_OK }?.let { runImport(it) }
             return
         }
+        if (requestCode == REQ_PHOTO) {
+            photoUri?.takeIf { resultCode == RESULT_OK }?.let { runPhotoImport(it) }
+            return
+        }
+        if (requestCode == REQ_GALLERY) {
+            data?.data?.takeIf { resultCode == RESULT_OK }?.let { runPhotoImport(it) }
+            return
+        }
         if (requestCode != REQ_CSV) return
         val csv = pendingCsv
         pendingCsv = null
@@ -575,9 +589,25 @@ class MainActivity : Activity() {
         custom.visibility = if (legal.isChecked) View.GONE else View.VISIBLE
         legal.setOnCheckedChangeListener { _, on -> custom.visibility = if (on) View.GONE else View.VISIBLE }
         box.addView(custom)
+
+        // --- Einmalige Datenübernahme
+        var settingsDialog: AlertDialog? = null
+        box.addView(text("Alte Daten übernehmen", 13f, DIM).apply { setPadding(0, dp(20), 0, dp(4)) })
+        box.addView(text("Vor dem Übernehmen gibt es immer eine Vorschau zum Prüfen und Korrigieren.", 12f, DIM))
+        fun importButton(label: String, action: () -> Unit) = box.addView(Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(TEXT)
+            setBackgroundResource(R.drawable.btn_bg)
+            stateListAnimator = null
+            setOnClickListener { settingsDialog?.dismiss(); action() }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+        importButton("CSV- oder Excel-Datei importieren") { pickImport() }
+        importButton("Zettel abfotografieren") { takePhoto() }
+        importButton("Foto aus der Galerie") { pickPhoto() }
         box.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(12)))
 
-        AlertDialog.Builder(this)
+        settingsDialog = AlertDialog.Builder(this)
             .setTitle("Einstellungen")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Speichern") { _, _ ->
@@ -683,8 +713,68 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun showImportPreview(rows: List<ImportRow>) {
-        if (rows.isEmpty()) {
+    // ---------------------------------------------------------------- Foto-Import
+
+    private fun takePhoto() {
+        try {
+            val dir = java.io.File(cacheDir, "photos").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() } // alte Fotos aufräumen
+            val file = java.io.File(dir, "zettel_${System.currentTimeMillis()}.jpg")
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", file)
+            photoUri = uri
+            val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivityForResult(i, REQ_PHOTO)
+        } catch (e: Exception) {
+            toast("Kamera konnte nicht geöffnet werden – bitte „Foto aus der Galerie“ nutzen")
+        }
+    }
+
+    private fun pickPhoto() {
+        val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+        startActivityForResult(Intent.createChooser(i, "Foto wählen"), REQ_GALLERY)
+    }
+
+    private fun runPhotoImport(uri: android.net.Uri) {
+        toast("Text wird erkannt …")
+        PhotoImport.recognize(this, uri) { result ->
+            result.fold(
+                onSuccess = { scan ->
+                    val rows = Importer.extract(scan.rows, useHeaders = false)
+                        .distinct()
+                        .sortedWith(compareBy<ImportRow>({ it.date }, { it.start }))
+                    if (rows.isEmpty()) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Keine Zeiten erkannt")
+                            .setMessage(
+                                "Auf dem Foto wurden keine Zeilen mit Datum und zwei Uhrzeiten gefunden.\n\n" +
+                                    "Tipps: Zettel gerade und formatfüllend fotografieren, gutes Licht, " +
+                                    "keine Schatten. Pro Zeile: Datum, Beginn, Ende.\n\n" +
+                                    "Erkannter Text (Anfang):\n" + scan.rawText.take(400)
+                            )
+                            .setPositiveButton("OK", null)
+                            .show()
+                    } else {
+                        showImportPreview(rows, fromPhoto = true)
+                    }
+                },
+                onFailure = {
+                    AlertDialog.Builder(this)
+                        .setTitle("Texterkennung fehlgeschlagen")
+                        .setMessage(it.message ?: it.toString())
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- Vorschau
+
+    /** Vorschau mit allen gefundenen Zeilen – jede Zeile antippen zum Korrigieren oder Entfernen. */
+    private fun showImportPreview(found: List<ImportRow>, fromPhoto: Boolean = false) {
+        if (found.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("Nichts gefunden")
                 .setMessage(
@@ -696,23 +786,44 @@ class MainActivity : Activity() {
                 .show()
             return
         }
+        previewDialog(found.toMutableList(), fromPhoto)
+    }
+
+    private fun previewDialog(rows: MutableList<ImportRow>, fromPhoto: Boolean) {
+        if (rows.isEmpty()) { toast("Keine Zeilen mehr übrig"); return }
+        rows.sortWith(compareBy<ImportRow>({ it.date }, { it.start }))
         val existing = loadDays().associateBy { it.date }
         val dates = rows.map { it.date }.toSortedSet()
-        val clash = dates.filter { existing.containsKey(it) }
+        val clash = dates.filter { existing[it]?.stamps?.isNotEmpty() == true }
+        var dialog: AlertDialog? = null
 
-        val msg = buildString {
-            append("${rows.size} Arbeitszeiten an ${dates.size} Tagen gefunden\n")
-            append("${Fmt.csvDate(dates.first())} – ${Fmt.csvDate(dates.last())}\n\n")
-            rows.take(6).forEach {
-                append("${Fmt.csvDate(it.date)}   ${it.start} – ${it.end}\n")
-            }
-            if (rows.size > 6) append("…\n")
-            if (clash.isNotEmpty()) {
-                append("\n${clash.size} dieser Tage haben schon Einträge in der App.")
-            }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+        }
+        box.addView(text(buildString {
+            append("${rows.size} Arbeitszeiten an ${dates.size} Tagen\n")
+            append("${Fmt.csvDate(dates.first())} – ${Fmt.csvDate(dates.last())}")
+            if (clash.isNotEmpty()) append("\n${clash.size} Tage haben schon Einträge (markiert mit •)")
+            if (fromPhoto) append("\n\nBitte prüfen – Texterkennung kann sich irren.")
+            append("\nZeile antippen zum Korrigieren.")
+        }, 13f, DIM).apply { setPadding(0, 0, 0, dp(8)) })
+
+        rows.forEachIndexed { i, r ->
+            val mark = if (r.date in clash) " •" else ""
+            box.addView(text("${Fmt.date(r.date)}   ${r.start} – ${r.end}$mark   ✎", 15f, TEXT).apply {
+                typeface = Typeface.MONOSPACE
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener {
+                    dialog?.dismiss()
+                    editImportRow(rows, i, fromPhoto)
+                }
+            })
         }
 
-        val b = AlertDialog.Builder(this).setTitle("Import").setMessage(msg)
+        val b = AlertDialog.Builder(this)
+            .setTitle("Import prüfen")
+            .setView(ScrollView(this).apply { addView(box) })
         if (clash.isEmpty()) {
             b.setPositiveButton("Importieren") { _, _ -> doImport(rows, emptyList()) }
         } else {
@@ -724,7 +835,24 @@ class MainActivity : Activity() {
                 doImport(rows.filter { it.date !in skip }, emptyList())
             }
         }
-        b.setNegativeButton("Abbrechen", null).show()
+        dialog = b.setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun editImportRow(rows: MutableList<ImportRow>, i: Int, fromPhoto: Boolean) {
+        val r = rows[i]
+        val opts = arrayOf("Datum ändern", "Beginn ändern (${r.start})", "Ende ändern (${r.end})", "Zeile entfernen")
+        AlertDialog.Builder(this)
+            .setTitle("${Fmt.date(r.date)}  ${r.start} – ${r.end}")
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> pickDate(r.date) { rows[i] = r.copy(date = it); previewDialog(rows, fromPhoto) }
+                    1 -> pickTime("Beginn", r.start) { rows[i] = r.copy(start = it); previewDialog(rows, fromPhoto) }
+                    2 -> pickTime("Ende", r.end) { rows[i] = r.copy(end = it); previewDialog(rows, fromPhoto) }
+                    else -> { rows.removeAt(i); previewDialog(rows, fromPhoto) }
+                }
+            }
+            .setNegativeButton("Zurück") { _, _ -> previewDialog(rows, fromPhoto) }
+            .show()
     }
 
     private fun doImport(rows: List<ImportRow>, deleteIds: List<Long>) {
@@ -754,6 +882,9 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_CSV = 42
         private const val REQ_IMPORT = 43
+        private const val REQ_PHOTO = 44
+        private const val REQ_GALLERY = 45
+        private const val KEY_PHOTO = "photo_uri"
         const val EXTRA_EDIT_LAST = "edit_last"
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

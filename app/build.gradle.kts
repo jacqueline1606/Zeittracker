@@ -11,8 +11,8 @@ android {
         applicationId = "de.zeiterfassung"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     buildTypes {
@@ -25,4 +25,9 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-// Keine externen Bibliotheken – nur Android-Framework.
+dependencies {
+    // Texterkennung für den Foto-Import – läuft komplett auf dem Gerät, ohne Internet
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // FileProvider für das Kamerafoto
+    implementation("androidx.core:core:1.13.1")
+}

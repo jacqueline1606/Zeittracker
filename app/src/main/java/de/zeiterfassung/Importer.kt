@@ -57,7 +57,7 @@ object Importer {
     private val headStart = Regex("""^(arbeits)?(beginn|start|anfang|von|kommen|kommt|ankunft|ein|einstempeln|eingestempelt)\b.*""")
     private val headEnd = Regex("""^(arbeits)?(ende|end|bis|gehen|geht|feierabend|aus|ausstempeln|ausgestempelt)\b.*""")
 
-    fun extract(rows: List<List<Cell>>): List<ImportRow> {
+    fun extract(rows: List<List<Cell>>, useHeaders: Boolean = true): List<ImportRow> {
         val result = ArrayList<ImportRow>()
         var dateCol = -1
         var startCol = -1
@@ -69,7 +69,7 @@ object Importer {
             val d = heads.indexOfFirst { headDate.matches(it) }
             val s = heads.indexOfFirst { headStart.matches(it) }
             val e = heads.indexOfFirst { headEnd.matches(it) }
-            if (d >= 0 && s >= 0 && e >= 0 && s != e) {
+            if (useHeaders && d >= 0 && s >= 0 && e >= 0 && s != e) {
                 dateCol = d; startCol = s; endCol = e
                 continue
             }
@@ -108,7 +108,7 @@ object Importer {
     private val reDe = Regex("""(\d{1,2})\.(\d{1,2})\.(\d{2,4})""")
     private val reIso = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})""")
     private val reSlash = Regex("""(\d{1,2})/(\d{1,2})/(\d{2,4})""")
-    private val reTime = Regex("""^(\d{1,2})[:.](\d{2})(?::(\d{2}))?\s*(uhr)?$""")
+    private val reTime = Regex("""^(\d{1,2})[:.](\d{2})(?::(\d{2}))?\s*(uhr|h)?$""")
     private val excelEpoch: LocalDate = LocalDate.of(1899, 12, 30)
 
     fun parseDate(c: Cell): LocalDate? {

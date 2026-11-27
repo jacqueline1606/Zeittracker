@@ -33,10 +33,13 @@ Voraussetzung: Android 8.0 oder neuer.
   (Summe, Ø pro Tag, Ø pro Woche – jeweils mit Plus/Minus zum Soll). Abschnitte ohne Daten werden ausgeblendet.
 - **Einstellungen (⚙)**: Wochenarbeitszeit (z. B. 40 oder 38,5) und Arbeitstage pro Woche → Tages-Soll.
   Im Verlauf steht pro Tag das Plus/Minus.
-- **Import CSV/Excel (.xlsx)**: Die App sucht eine Kopfzeile mit „Datum“ + „Beginn/Start/Von/Kommen“ + „Ende/Bis/Gehen“.
-  Ohne Kopfzeile nimmt sie pro Zeile das erste Datum und die zwei Uhrzeiten danach. Vor dem Import gibt es eine
-  Vorschau; Tage, die schon Einträge haben, können übersprungen oder ersetzt werden.
-  Altes .xls bitte vorher als .xlsx oder .csv speichern. Eigene CSV-Exporte lassen sich wieder einlesen.
+- **Alte Daten übernehmen** (in den Einstellungen ⚙, braucht man meist nur einmal):
+  - **CSV/Excel (.xlsx)**: Die App sucht eine Kopfzeile mit „Datum“ + „Beginn/Start/Von/Kommen“ + „Ende/Bis/Gehen“.
+    Ohne Kopfzeile nimmt sie pro Zeile das erste Datum und die zwei Uhrzeiten danach. Altes .xls bitte als .xlsx/.csv speichern.
+  - **Zettel abfotografieren / Foto aus der Galerie**: Texterkennung direkt auf dem Gerät (ohne Internet).
+    Pro Zeile werden Datum, Beginn und Ende gesucht; „24.11.“ ohne Jahr wird ergänzt, „8:00-16:30“ getrennt.
+  - Vor dem Übernehmen kommt immer eine Vorschau: jede Zeile antippen zum Korrigieren oder Entfernen.
+    Tage, die schon Einträge haben, können übersprungen oder ersetzt werden.
 - **CSV-Export**: dieser Monat / letzter Monat / alles. Semikolon-getrennt mit UTF-8-BOM, öffnet sich direkt in Excel.
   Spalten: Datum; Wochentag; Beginn; Ende; Brutto; Pause gestempelt; Pause automatisch; Netto; Netto dezimal; Auto-Pause deaktiviert; Stempel – plus eine Summenzeile.
 
