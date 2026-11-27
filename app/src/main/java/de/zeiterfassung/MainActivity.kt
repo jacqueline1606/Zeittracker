@@ -20,6 +20,8 @@ import android.widget.Toast
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.DayOfWeek
+import java.time.temporal.IsoFields
 
 class MainActivity : Activity() {
 
@@ -32,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var statsText: TextView
     private var pendingCsv: String? = null
     private var photoUri: android.net.Uri? = null
+    private val openMonths = HashSet<YearMonth>()
+    private val openWeeks = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,7 +115,10 @@ class MainActivity : Activity() {
         val daily = Prefs.dailyMin(this)
         todayText.text = d?.let { Fmt.summary(it) + sollLine(it, daily) } ?: "Heute noch nichts erfasst."
         fillStampList(todayStamps, d?.stamps.orEmpty(), today)
-        statsText.text = Stats.text(days, Prefs.weeklyMin(this), Prefs.workdays(this), today)
+        val bal = balance(days)
+        val now = bal.at(today)
+        statsText.text = (if (now != null && Prefs.dailyMin(this) > 0) "Gesamtsaldo heute  ${Stats.signed(now)} h\n\n" else "") +
+            Stats.text(days, Prefs.weeklyMin(this), Prefs.workdays(this), today)
         // Schieberegler setzen, ohne den Listener auszulösen
         pauseSwitch.setOnCheckedChangeListener(null)
         pauseSwitch.isChecked = !db.isPauseDisabled(today)
@@ -121,19 +128,125 @@ class MainActivity : Activity() {
             changed()
         }
 
+        buildHistory(days, bal)
+    }
+
+    private fun balance(days: List<Day>) =
+        Balance(days, Prefs.dailyMin(this), Prefs.workdays(this), Prefs.startDate(this), Prefs.startSaldo(this))
+
+    // ---------------------------------------------------------------- Verlauf: Monat → Woche → Tag
+
+    private fun buildHistory(days: List<Day>, bal: Balance) {
         dayList.removeAllViews()
         if (days.isEmpty()) {
             dayList.addView(text("Noch keine Einträge.", 14f, DIM).apply { setPadding(0, dp(12), 0, 0) })
+            return
         }
-        days.forEach { dayList.addView(dayRow(it)) }
+        val daily = Prefs.dailyMin(this)
+        val workdays = Prefs.workdays(this)
+        val showBal = daily > 0
+        val today = LocalDate.now()
+        val dm = java.time.format.DateTimeFormatter.ofPattern("dd.MM.")
+
+        days.groupBy { YearMonth.from(it.date) }.toSortedMap(reverseOrder()).forEach { (ym, mDays) ->
+            val mOpen = ym in openMonths
+            val mEnd = if (!ym.atDay(1).isAfter(today) && ym.atEndOfMonth().isAfter(today)) today else ym.atEndOfMonth()
+            dayList.addView(groupRow(
+                level = 0, open = mOpen,
+                title = "${ym.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.GERMANY)} ${ym.year}",
+                days = mDays, daily = daily, workdays = workdays,
+                total = if (showBal) bal.at(mEnd) else null,
+                totalLabel = if (mEnd == today) "Gesamt heute" else "Gesamt Monatsende"
+            ) {
+                if (!openMonths.remove(ym)) openMonths.add(ym)
+                buildHistory(days, bal)
+            })
+            if (!mOpen) return@forEach
+
+            mDays.groupBy { it.date.with(DayOfWeek.MONDAY) }.toSortedMap(reverseOrder()).forEach { (mon, wDays) ->
+                val key = "$ym/$mon"
+                val wOpen = key in openWeeks
+                val from = maxOf(mon, ym.atDay(1))
+                val to = minOf(mon.plusDays(6), ym.atEndOfMonth())
+                val wEnd = if (!from.isAfter(today) && to.isAfter(today)) today else to
+                dayList.addView(groupRow(
+                    level = 1, open = wOpen,
+                    title = "KW ${mon.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}  ·  ${from.format(dm)} – ${to.format(dm)}",
+                    days = wDays, daily = daily, workdays = workdays,
+                    total = if (showBal) bal.at(wEnd) else null,
+                    totalLabel = if (wEnd == today) "Gesamt heute" else "Gesamt Wochenende"
+                ) {
+                    if (!openWeeks.remove(key)) openWeeks.add(key)
+                    buildHistory(days, bal)
+                })
+                if (wOpen) {
+                    wDays.sortedByDescending { it.date }.forEach {
+                        dayList.addView(dayRow(it, if (showBal) bal.at(it.date) else null))
+                    }
+                }
+            }
+        }
     }
 
-    private fun dayRow(d: Day): View {
+    /** Zeile für Monat (level 0) oder Woche (level 1). */
+    private fun groupRow(
+        level: Int, open: Boolean, title: String, days: List<Day>, daily: Long, workdays: Int,
+        total: Long?, totalLabel: String, onClick: () -> Unit
+    ): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.card_bg)
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = dp(8)
+                marginStart = dp(16) * level
+            }
+            setOnClickListener { onClick() }
+        }
+        val sum = days.sumOf { Stats.value(it, daily) }
+        val worked = days.count { it.worked }
+        val saldo = days.sumOf { Stats.dayDiff(it, daily, workdays) ?: 0L }
+
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        top.addView(
+            text((if (open) "▾  " else "▸  ") + title, if (level == 0) 17f else 15f, TEXT, bold = true),
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        top.addView(text("${Fmt.dur(sum)} h", if (level == 0) 17f else 15f, TEXT, bold = true))
+        box.addView(top)
+
+        val sub = buildString {
+            append("$worked ${if (worked == 1) "Arbeitstag" else "Arbeitstage"}")
+            val v = days.count { it.absence == Absence.VACATION } + days.count { it.absence == Absence.HALF } * 0.5
+            val f = days.count { it.absence == Absence.FLEX }
+            if (v > 0) append("  ·  Urlaub ${if (v % 1.0 == 0.0) v.toLong().toString() else v.toString().replace('.', ',')}")
+            if (f > 0) append("  ·  Gleittage $f")
+        }
+        val mid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0) }
+        mid.addView(text(sub, 13f, DIM), LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (daily > 0) mid.addView(text(Stats.signed(saldo), 13f, if (saldo >= 0) GREEN else RED))
+        box.addView(mid)
+
+        total?.let { box.addView(totalLine(totalLabel, it)) }
+        return box
+    }
+
+    /** Kleine Zeile „Gesamt … +12:30“ rechtsbündig. */
+    private fun totalLine(label: String, min: Long): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            setPadding(0, dp(2), 0, 0)
+            addView(text("$label  ", 11f, DIM))
+            addView(text("${Stats.signed(min)} h", 11f, if (min >= 0) GREEN else RED, bold = true))
+        }
+
+    private fun dayRow(d: Day, total: Long?): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.card_bg)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6); marginStart = dp(32) }
             setOnClickListener { showDay(d.date) }
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -161,6 +274,7 @@ class MainActivity : Activity() {
             bottom.addView(text(Stats.signed(diff), 13f, if (diff >= 0) GREEN else RED))
         }
         box.addView(bottom)
+        total?.let { box.addView(totalLine("Gesamt", it)) }
         return box
     }
 
@@ -201,7 +315,9 @@ class MainActivity : Activity() {
         }
 
         val daily = Prefs.dailyMin(this)
-        val summary = text(Fmt.summary(d) + sollLine(d, daily), 14f, TEXT).apply {
+        val dayTotal = if (daily > 0) balance(loadDays()).at(date) else null
+        val totalText = dayTotal?.let { "\nGesamt  ${Stats.signed(it)} h" } ?: ""
+        val summary = text(Fmt.summary(d) + sollLine(d, daily) + totalText, 14f, TEXT).apply {
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(12), 0, dp(12))
         }
@@ -559,6 +675,30 @@ class MainActivity : Activity() {
         box.addView(text("Daraus ergibt sich das Tages-Soll für das Plus/Minus.\n0 Stunden = kein Soll.", 12f, DIM)
             .apply { setPadding(0, dp(8), 0, 0) })
 
+        // --- Startsaldo
+        box.addView(text("Startsaldo (Überstunden beim Beginn mit der App)", 13f, DIM).apply { setPadding(0, dp(20), 0, dp(4)) })
+        var startDate: LocalDate? = Prefs.startDate(this)
+        val startBtn = Button(this).apply {
+            isAllCaps = false
+            setTextColor(TEXT)
+            setBackgroundResource(R.drawable.btn_bg)
+            stateListAnimator = null
+            text = startDate?.let { "ab ${Fmt.date(it)}" } ?: "Datum wählen (optional)"
+        }
+        startBtn.setOnClickListener {
+            pickDate(startDate ?: LocalDate.now()) { startDate = it; startBtn.text = "ab ${Fmt.date(it)}" }
+        }
+        box.addView(startBtn, LinearLayout.LayoutParams(MATCH, WRAP))
+        val startSaldo = EditText(this).apply {
+            setText(if (Prefs.startDate(this@MainActivity) != null) Stats.signed(Prefs.startSaldo(this@MainActivity)).replace("±", "") else "")
+            hint = "Saldo, z. B. +12:30 oder -3,5"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setTextColor(TEXT)
+            setHintTextColor(DIM)
+        }
+        box.addView(startSaldo)
+        box.addView(text("Saldo zu Beginn dieses Tages. Ab dann zählt jeder Tag dazu; frühere Tage gehen nicht in den Gesamtsaldo ein. Feld leeren = kein Startsaldo.", 12f, DIM))
+
         // --- Pausenregelung
         box.addView(text("Automatische Pause", 13f, DIM).apply { setPadding(0, dp(20), 0, 0) })
         val legal = Switch(this).apply {
@@ -616,10 +756,14 @@ class MainActivity : Activity() {
                 val rules = readRules(ruleRows)
                 if (w == null || wd == null || wd !in 1..7) {
                     toast("Ungültige Eingabe – Stunden z. B. 40 oder 38,5; Tage 1–7")
+                } else if (startSaldo.text.isNotBlank() && (startDate == null || Prefs.parseSigned(startSaldo.text.toString()) == null)) {
+                    toast("Startsaldo: Datum wählen und Saldo z. B. +12:30 oder -3,5 eingeben")
                 } else if (!legal.isChecked && rules == null) {
                     toast("Regel ungültig – ab z. B. 6 oder 5,5 Stunden, Pause 0–180 Minuten")
                 } else {
                     Prefs.save(this, w, wd, legal.isChecked, rules ?: Prefs.customRules(this))
+                    val sv = Prefs.parseSigned(startSaldo.text.toString())
+                    Prefs.saveStart(this, if (sv != null) startDate else null, sv ?: 0L)
                     StampWidget.refreshAll(this)
                     refresh()
                     toast("Gespeichert: ${Fmt.dur(w)} h / Woche")

@@ -21,6 +21,31 @@ object Prefs {
         return if (wd > 0) weeklyMin(ctx) / wd else 0L
     }
 
+    /** Startsaldo: gilt ab Beginn von [startDate]; frühere Tage zählen nicht zum Gesamtsaldo. */
+    fun startDate(ctx: Context): LocalDate? =
+        sp(ctx).getString("start_date", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    fun startSaldo(ctx: Context): Long = sp(ctx).getLong("start_saldo", 0L)
+
+    fun saveStart(ctx: Context, date: LocalDate?, saldoMin: Long) {
+        val e = sp(ctx).edit()
+        if (date == null) e.remove("start_date").remove("start_saldo")
+        else e.putString("start_date", date.toString()).putLong("start_saldo", saldoMin)
+        e.apply()
+    }
+
+    /** "+12:30", "-3,5", "−2:15", "10" → Minuten mit Vorzeichen. */
+    fun parseSigned(s: String): Long? {
+        var t = s.trim().replace(" ", "")
+        if (t.isEmpty()) return null
+        var sign = 1L
+        when (t.first()) {
+            '-', '−', '–' -> { sign = -1L; t = t.drop(1) }
+            '+' -> t = t.drop(1)
+        }
+        return parseHours(t)?.let { it * sign }
+    }
+
     /** Gesetzliche Pausenregelung aktiv? (Standard: ja) */
     fun legalPause(ctx: Context): Boolean = sp(ctx).getBoolean("legal_pause", true)
 
@@ -63,6 +88,23 @@ object Prefs {
     fun hoursText(min: Long): String =
         if (min % 60 == 0L) (min / 60).toString()
         else String.format(Locale.GERMANY, "%.2f", min / 60.0).trimEnd('0').trimEnd(',')
+}
+
+/**
+ * Gesamtsaldo (Überstundenkonto): Startsaldo + Plus/Minus aller Tage ab dem Startdatum.
+ * Ohne Startdatum zählen alle Tage ab 0.
+ */
+class Balance(days: List<Day>, daily: Long, workdays: Int, private val start: LocalDate?, private val startMin: Long) {
+    private val diffs: List<Pair<LocalDate, Long>> = days
+        .filter { start == null || !it.date.isBefore(start) }
+        .mapNotNull { d -> Stats.dayDiff(d, daily, workdays)?.let { d.date to it } }
+        .sortedBy { it.first }
+
+    /** Gesamtsaldo am Ende von [date]; null vor dem Startdatum. */
+    fun at(date: LocalDate): Long? {
+        if (start != null && date.isBefore(start)) return null
+        return startMin + diffs.filter { !it.first.isAfter(date) }.sumOf { it.second }
+    }
 }
 
 object Stats {

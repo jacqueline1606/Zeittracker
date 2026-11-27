@@ -21,6 +21,10 @@ Voraussetzung: Android 8.0 oder neuer.
   es werden nur Arbeitstage markiert) oder im Tagesdetail. Urlaub wird mit dem Tages-Soll gutgeschrieben,
   ein halber Tag mit dem halben Soll; ein Gleittag zählt 0 h und verbraucht so Überstunden.
   Die Statistik zeigt Saldo, genommene Urlaubstage und Gleittage; der CSV-Export hat eine Spalte „Abwesenheit“.
+- **Verlauf**: zuerst nur Monate. Monat antippen → Wochen, Woche antippen → Tage. Überall stehen Summe,
+  Plus/Minus des Zeitraums und klein der Gesamtsaldo (Stand Monatsende / Wochenende / Tag bzw. heute).
+- **Startsaldo** (Einstellungen): Datum + Saldo, z. B. „ab 01.12.2026: +12:30“. Ab diesem Tag zählt jeder Tag dazu,
+  frühere Tage gehen nicht in den Gesamtsaldo ein.
 - **Stempel korrigieren**: jeden Stempel antippen (✎) – auf der Startseite unter „Heute“, im Tagesdetail
   (Tag im Verlauf antippen) oder den letzten Stempel über die Statuszeile bzw. die Zeile unter den Widget-Knöpfen.
   Im Korrektur-Fenster lassen sich Ein/Aus, Datum und Uhrzeit ändern oder der Stempel löschen.
