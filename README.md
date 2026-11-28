@@ -5,6 +5,11 @@ Einfache Stempeluhr: Knopf drücken → Zeitstempel wird gespeichert. Kein Hinte
 ## Download
 Fertige APK (immer aktuell): `apk/Zeiterfassung.apk` in diesem Branch.
 
+## Aktualisieren
+Ab Version 1.9 wird jede APK mit demselben Schlüssel (`app/zeiterfassung.keystore`) signiert.
+Neue Versionen lassen sich daher einfach über die alte installieren – die Daten bleiben erhalten.
+Den Schlüssel nicht löschen oder austauschen, sonst klappt das Aktualisieren nicht mehr.
+
 ## Installieren
 1. Ordner in **Android Studio** öffnen (File → Open → Ordner `Zeiterfassung`).
 2. Gradle-Sync abwarten (lädt Android-Plugin und SDK 35 einmalig herunter).

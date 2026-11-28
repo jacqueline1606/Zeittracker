@@ -11,14 +11,29 @@ android {
         applicationId = "de.zeiterfassung"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
         // Nur ARM (alle üblichen Handys) – hält die APK mit der Texterkennung klein
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    // Fester Schlüssel: Jede neue APK hat dieselbe Signatur → Android kann sie einfach aktualisieren.
+    // (Ohne das erzeugt GitHub bei jedem Build einen neuen Zufallsschlüssel.)
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("zeiterfassung.keystore")
+            storePassword = "zeiterfassung"
+            keyAlias = "zeiterfassung"
+            keyPassword = "zeiterfassung"
+        }
+    }
+
     buildTypes {
-        release { isMinifyEnabled = false }
+        debug { signingConfig = signingConfigs.getByName("fixed") }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
