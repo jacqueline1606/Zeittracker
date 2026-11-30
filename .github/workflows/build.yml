@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   build:
@@ -66,3 +68,24 @@ jobs:
           git add apk/Zeiterfassung.apk apk/version.json
           git commit -m "APK aktualisiert [skip ci]" || exit 0
           git push
+
+      - name: Download-Seite bauen
+        if: github.event_name != 'release'
+        run: python3 site/build_site.py
+
+      - name: Seite für GitHub Pages hochladen
+        if: github.event_name != 'release'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  pages:
+    needs: build
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
