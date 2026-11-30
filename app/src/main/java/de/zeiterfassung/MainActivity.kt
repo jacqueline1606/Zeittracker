@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var pauseSwitch: Switch
     private lateinit var dayList: LinearLayout
     private lateinit var statsText: TextView
+    private lateinit var updateBanner: TextView
     private var pendingCsv: String? = null
     private var photoUri: android.net.Uri? = null
     private val openMonths = HashSet<YearMonth>()
@@ -51,6 +52,9 @@ class MainActivity : Activity() {
         pauseSwitch = findViewById(R.id.pauseSwitch)
         dayList = findViewById(R.id.dayList)
         statsText = findViewById(R.id.statsText)
+        updateBanner = findViewById(R.id.updateBanner)
+        updateBanner.setOnClickListener { Updater.cached(this)?.let { showUpdate(it) } }
+        if (Updater.justUpdated(this)) showWhatsNew()
 
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
 
@@ -82,6 +86,57 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        Updater.check(this, force = false) { r -> showBanner(r.getOrNull()) }
+    }
+
+    // ---------------------------------------------------------------- Updates
+
+    private fun showBanner(info: UpdateInfo?) {
+        if (info == null) { updateBanner.visibility = View.GONE; return }
+        updateBanner.text = "⬇  Update auf Version ${info.versionName} verfügbar – antippen"
+        updateBanner.visibility = View.VISIBLE
+    }
+
+    private fun showUpdate(info: UpdateInfo) {
+        AlertDialog.Builder(this)
+            .setTitle("Version ${info.versionName} verfügbar")
+            .setMessage(
+                "Installiert: ${Updater.installedName(this)}\n\n" +
+                    (if (info.notes.isNotBlank()) "Neu:\n${info.notes}\n\n" else "") +
+                    "Die APK wird im Browser geladen. Danach öffnen und „Aktualisieren“ tippen – deine Daten bleiben erhalten."
+            )
+            .setPositiveButton("Herunterladen") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Updater.APK_URL)))
+                } catch (e: Exception) {
+                    toast("Kein Browser gefunden")
+                }
+            }
+            .setNegativeButton("Später", null)
+            .show()
+    }
+
+    private fun showWhatsNew() {
+        val name = Updater.installedName(this)
+        val notes = Updater.changelog(this, name) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Neu in Version $name")
+            .setMessage(notes)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun checkUpdatesNow() {
+        toast("Suche nach Updates …")
+        Updater.check(this, force = true) { r ->
+            r.fold(
+                onSuccess = { info ->
+                    showBanner(info)
+                    if (info != null) showUpdate(info) else toast("Du hast die neueste Version (${Updater.installedName(this)})")
+                },
+                onFailure = { toast("Update-Prüfung fehlgeschlagen: ${it.message}") }
+            )
+        }
     }
 
     // ---------------------------------------------------------------- Stempeln
@@ -745,6 +800,19 @@ class MainActivity : Activity() {
         importButton("CSV- oder Excel-Datei importieren") { pickImport() }
         importButton("Zettel abfotografieren") { takePhoto() }
         importButton("Foto aus der Galerie") { pickPhoto() }
+
+        // --- App-Version
+        box.addView(text("App", 13f, DIM).apply { setPadding(0, dp(20), 0, dp(4)) })
+        box.addView(text("Installiert: Version ${Updater.installedName(this)}", 14f, TEXT))
+        importButton("Nach Updates suchen") { checkUpdatesNow() }
+        importButton("Was ist neu?") {
+            val n = Updater.installedName(this)
+            AlertDialog.Builder(this)
+                .setTitle("Neu in Version $n")
+                .setMessage(Updater.changelog(this, n) ?: "Keine Angaben.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
         box.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(12)))
 
         settingsDialog = AlertDialog.Builder(this)

@@ -49,6 +49,20 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk apk/Zeiterfassung.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add apk/Zeiterfassung.apk
+          # Versionsinfo für den Update-Hinweis in der App
+          python3 - <<'PY'
+          import json, re
+          g = open("app/build.gradle.kts", encoding="utf-8").read()
+          code = int(re.search(r"versionCode\s*=\s*(\d+)", g).group(1))
+          name = re.search(r'versionName\s*=\s*"([^"]+)"', g).group(1)
+          notes = ""
+          for block in re.split(r"\n\s*\n", open("app/src/main/assets/changelog.txt", encoding="utf-8").read()):
+              lines = block.strip().splitlines()
+              if lines and lines[0].strip() == name:
+                  notes = "\n".join(lines[1:])
+          json.dump({"versionCode": code, "versionName": name, "notes": notes},
+                    open("apk/version.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+          PY
+          git add apk/Zeiterfassung.apk apk/version.json
           git commit -m "APK aktualisiert [skip ci]" || exit 0
           git push
