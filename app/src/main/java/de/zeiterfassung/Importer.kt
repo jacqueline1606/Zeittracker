@@ -16,7 +16,12 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** Eine importierte Arbeitszeit. */
-data class ImportRow(val date: LocalDate, val start: LocalTime, val end: LocalTime)
+data class ImportRow(
+    val date: LocalDate,
+    val start: LocalTime,
+    val end: LocalTime,
+    val incomplete: Boolean = false // Foto: Datum erkannt, Zeiten fehlen → in der Vorschau ergänzen
+)
 
 /** Tabellenzelle: Text und – bei Excel-Zahlen – der Zahlenwert. */
 data class Cell(val text: String, val num: Double? = null)

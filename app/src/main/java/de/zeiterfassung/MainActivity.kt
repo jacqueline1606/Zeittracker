@@ -885,14 +885,12 @@ class MainActivity : Activity() {
         PhotoImport.recognize(this, uri) { result ->
             result.fold(
                 onSuccess = { scan ->
-                    val rows = Importer.extract(scan.rows, useHeaders = false)
-                        .distinct()
-                        .sortedWith(compareBy<ImportRow>({ it.date }, { it.start }))
+                    val rows = scan.rows
                     if (rows.isEmpty()) {
                         AlertDialog.Builder(this)
                             .setTitle("Keine Zeiten erkannt")
                             .setMessage(
-                                "Auf dem Foto wurden keine Zeilen mit Datum und zwei Uhrzeiten gefunden.\n\n" +
+                                "Auf dem Foto wurde kein Datum gefunden.\n\n" +
                                     "Tipps: Zettel gerade und formatfüllend fotografieren, gutes Licht, " +
                                     "keine Schatten. Pro Zeile: Datum, Beginn, Ende.\n\n" +
                                     "Erkannter Text (Anfang):\n" + scan.rawText.take(400)
@@ -950,12 +948,16 @@ class MainActivity : Activity() {
             append("${Fmt.csvDate(dates.first())} – ${Fmt.csvDate(dates.last())}")
             if (clash.isNotEmpty()) append("\n${clash.size} Tage haben schon Einträge (markiert mit •)")
             if (fromPhoto) append("\n\nBitte prüfen – Texterkennung kann sich irren.")
+            val inc = rows.count { it.incomplete }
+            if (inc > 0) append("\n$inc Tage ohne erkannte Zeiten (rot) – antippen zum Ergänzen, sonst werden sie übersprungen.")
             append("\nZeile antippen zum Korrigieren.")
         }, 13f, DIM).apply { setPadding(0, 0, 0, dp(8)) })
 
         rows.forEachIndexed { i, r ->
             val mark = if (r.date in clash) " •" else ""
-            box.addView(text("${Fmt.date(r.date)}   ${r.start} – ${r.end}$mark   ✎", 15f, TEXT).apply {
+            val line = if (r.incomplete) "${Fmt.date(r.date)}   ⚠ Zeiten ergänzen$mark"
+            else "${Fmt.date(r.date)}   ${r.start} – ${r.end}$mark   ✎"
+            box.addView(text(line, 15f, if (r.incomplete) RED else TEXT).apply {
                 typeface = Typeface.MONOSPACE
                 setPadding(0, dp(8), 0, dp(8))
                 setOnClickListener {
@@ -969,14 +971,16 @@ class MainActivity : Activity() {
             .setTitle("Import prüfen")
             .setView(ScrollView(this).apply { addView(box) })
         if (clash.isEmpty()) {
-            b.setPositiveButton("Importieren") { _, _ -> doImport(rows, emptyList()) }
+            b.setPositiveButton("Importieren") { _, _ -> doImport(rows.filter { !it.incomplete }, emptyList()) }
         } else {
             b.setPositiveButton("Vorhandene ersetzen") { _, _ ->
-                doImport(rows, clash.flatMap { d -> existing.getValue(d).stamps.map { it.id } })
+                val ok = rows.filter { !it.incomplete }
+                val replace = clash.filter { d -> ok.any { it.date == d } }
+                doImport(ok, replace.flatMap { d -> existing.getValue(d).stamps.map { it.id } })
             }
             b.setNeutralButton("Vorhandene überspringen") { _, _ ->
                 val skip = clash.toSet()
-                doImport(rows.filter { it.date !in skip }, emptyList())
+                doImport(rows.filter { it.date !in skip && !it.incomplete }, emptyList())
             }
         }
         dialog = b.setNegativeButton("Abbrechen", null).show()
@@ -984,6 +988,26 @@ class MainActivity : Activity() {
 
     private fun editImportRow(rows: MutableList<ImportRow>, i: Int, fromPhoto: Boolean) {
         val r = rows[i]
+        if (r.incomplete) {
+            // Unvollständig: Beginn und Ende nacheinander abfragen
+            AlertDialog.Builder(this)
+                .setTitle("${Fmt.date(r.date)} – Zeiten ergänzen")
+                .setItems(arrayOf("Beginn und Ende eingeben", "Datum ändern", "Zeile entfernen")) { _, which ->
+                    when (which) {
+                        0 -> pickTime("Beginn", if (r.start != LocalTime.MIDNIGHT) r.start else LocalTime.of(7, 0)) { s ->
+                            pickTime("Ende", LocalTime.of(16, 0)) { e ->
+                                rows[i] = r.copy(start = s, end = e, incomplete = s == e)
+                                previewDialog(rows, fromPhoto)
+                            }
+                        }
+                        1 -> pickDate(r.date) { rows[i] = r.copy(date = it); previewDialog(rows, fromPhoto) }
+                        else -> { rows.removeAt(i); previewDialog(rows, fromPhoto) }
+                    }
+                }
+                .setNegativeButton("Zurück") { _, _ -> previewDialog(rows, fromPhoto) }
+                .show()
+            return
+        }
         val opts = arrayOf("Datum ändern", "Beginn ändern (${r.start})", "Ende ändern (${r.end})", "Zeile entfernen")
         AlertDialog.Builder(this)
             .setTitle("${Fmt.date(r.date)}  ${r.start} – ${r.end}")
@@ -1000,6 +1024,7 @@ class MainActivity : Activity() {
     }
 
     private fun doImport(rows: List<ImportRow>, deleteIds: List<Long>) {
+        if (rows.isEmpty()) { toast("Nichts zu importieren"); return }
         val stamps = ArrayList<Pair<Long, Int>>(rows.size * 2)
         for (r in rows) {
             val endDate = if (r.end.isAfter(r.start)) r.date else r.date.plusDays(1) // über Mitternacht

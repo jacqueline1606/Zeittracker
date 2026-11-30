@@ -11,8 +11,8 @@ android {
         applicationId = "de.zeiterfassung"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "1.10"
         // Nur ARM (alle üblichen Handys) – hält die APK mit der Texterkennung klein
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
